@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+dist/
+build/
+*.xlsx
+!tests/fixtures/*.xlsx
+.superpowers/
