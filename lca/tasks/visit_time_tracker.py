@@ -7,7 +7,7 @@ from .. import archive, paths, settings
 from ..evo.care_planning import CarePlanningError
 from ..evo.ems import export_ems
 from ..evo.netlock import blocked
-from ..evo.session import close_session, open_session, pull_care_planning, wait_for_signin
+from ..evo.session import close_session, open_session, prefetch_care_planning, pull_care_planning, wait_for_signin
 from ..jobs import UserFacingError
 from ..tracker.run import NoVisitsError, run_tracker
 
@@ -51,6 +51,7 @@ def run(run, start: dt.date, end: dt.date, branch: str, ems_bytes: bytes | None 
         try:
             wait_for_signin(ctx, timeout_s=st["signin_timeout_s"], confirmed=run.signed_in_event, progress=run.progress)
             run.progress("Signed in.")
+            prefetch_care_planning(ctx)  # loads in its own tab while the EMS export runs
             if ems_path is None:
                 run.progress("Downloading the EMS export (this takes a little while)...")
                 ems_path = export_ems(ctx, start, end, branch, work)

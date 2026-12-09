@@ -8,11 +8,21 @@ from playwright.sync_api import Error as PlaywrightError
 
 from . import selectors as sel
 from .care_planning import FETCH_JS, visits_query_url
-from .session import open_care_planning, open_ems_analysis, open_people_planner, signed_in_page
+from .care_planning import FIELD_MAP, field
+from .session import NavigationError, open_care_planning, prefetch_care_planning, open_ems_analysis, open_people_planner, signed_in_page
 
 HOME_JS = """() => Array.from(document.querySelectorAll('button,a,[role],[aria-label]')).slice(0, 150).map(e => ({
   tag: e.tagName.toLowerCase(), id: e.id || '', role: e.getAttribute('role') || '',
   aria: (e.getAttribute('aria-label') || '').slice(0, 40), cls: (e.getAttribute('class') || '').slice(0, 80)}))"""
+
+# Visible menu entries after opening the Access Button: short labels only (product names).
+MENU_JS = """() => { const out = [];
+  for (const e of document.querySelectorAll('a,button,[role=menuitem],[role=tab],[role=link],[role=option],li,h2,h3')) {
+    if (!e.offsetParent) continue;
+    const t = (e.innerText || '').trim().replace(/\\s+/g, ' ');
+    if (t && t.length <= 40 && !/\\d{3,}|@/.test(t) && !out.includes(t)) out.push(t);
+    if (out.length >= 80) break; }
+  return out; }"""
 
 CONTROLS_JS = """() => Array.from(document.querySelectorAll('input,select,textarea,button')).map(e => ({
   tag: e.tagName.toLowerCase(), name: e.getAttribute('name') || '', id: e.id || '',
@@ -44,7 +54,10 @@ def probe(ctx) -> dict:
             res["steps"].append({"step": name, "ok": ok})
             return ok
         except Exception as e:  # report the type only: messages can echo page text
-            res["steps"].append({"step": name, "ok": False, "error_type": type(e).__name__})
+            entry = {"step": name, "ok": False, "error_type": type(e).__name__}
+            if isinstance(e, NavigationError) and e.args:
+                entry["failed_at"] = str(e.args[0])  # our own step name, never page text
+            res["steps"].append(entry)
             return False
 
     def home():
@@ -57,7 +70,31 @@ def probe(ctx) -> dict:
         return True
 
     step("signed_in", home)
+    prefetch_care_planning(ctx)
+    def launcher():
+        page = signed_in_page(ctx)
+        page.locator(sel.LAUNCHER).first.click(timeout=sel.MENU_CLICK_TIMEOUT_MS)
+        page.wait_for_timeout(800)
+        try:
+            page.get_by_text(sel.MENU_PRODUCTS, exact=True).first.click(timeout=1500)
+            page.wait_for_timeout(500)
+        except PlaywrightError:
+            pass
+        res["launcher_menu"] = page.evaluate(MENU_JS)
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
+        return True
+
+    if res["steps"][-1]["ok"]:
+        step("launcher_menu", launcher)
     step("people_planner", lambda: open_people_planner(ctx) is not None)
+    try:
+        res["after_people_planner"] = {
+            "pages": [_clean_url(p.url) for p in ctx.pages],
+            "frames": sorted({_clean_url(f.url) for p in ctx.pages for f in p.frames if f.url not in ("", "about:blank")}),
+        }
+    except PlaywrightError:
+        res["after_people_planner"] = {}
     frame_box = {}
 
     def ems():
@@ -88,6 +125,8 @@ def probe(ctx) -> dict:
         res["cp_status"] = 200
         rows = data.get("results") or []
         res["cp_keys"] = sorted(set(_keys(rows[0]))) if rows else []
+        # Which columns came out filled, and of what type (never the values).
+        res["cp_columns_filled"] = {col: type(field(rows[0], col)).__name__ for col in FIELD_MAP} if rows else {}
         return True
 
     step("care_planning_rest", cp)

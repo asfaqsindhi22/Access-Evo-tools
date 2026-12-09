@@ -23,6 +23,7 @@ def stub_nav(monkeypatch):
     monkeypatch.setattr(vtt, "open_session", lambda **k: Ctx())
     monkeypatch.setattr(vtt, "close_session", lambda ctx: None)
     monkeypatch.setattr(vtt, "wait_for_signin", lambda ctx, timeout_s, **k: None)
+    monkeypatch.setattr(vtt, "prefetch_care_planning", lambda ctx: None)
 
     def pull(ctx, start, end, dest):
         make_cp_csv(dest, STANDARD_CP)

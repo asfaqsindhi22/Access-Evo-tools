@@ -61,3 +61,23 @@ def test_rows_without_planned_start_skipped(tmp_path):
     p = tmp_path / "n.csv"
     assert rows_to_csv(rows, p) == 1
     assert len(read_cp(str(p))) == 1
+
+
+def test_service_user_falls_back_to_case_name(tmp_path):
+    r = _row()
+    del r[FIELD_MAP["Service User"]]
+    r["customerCase"] = {"customerName": "Test, Golf"}
+    p = tmp_path / "n.csv"
+    rows_to_csv([r], p)
+    assert read_cp(str(p))[0]["su"] == "Test, Golf"
+
+
+def test_object_values_use_their_name(tmp_path):
+    r = _row(**{FIELD_MAP["Carer"]: {"id": 5, "fullName": "Carer, Hotel"}})
+    p = tmp_path / "n.csv"
+    rows_to_csv([r], p)
+    assert read_cp(str(p))[0]["carer"] == "Carer, Hotel"
+
+
+def test_field_map_matches_real_keys():
+    assert FIELD_MAP["Service User"] == "customer" and FIELD_MAP["Carer"] == "assignee"

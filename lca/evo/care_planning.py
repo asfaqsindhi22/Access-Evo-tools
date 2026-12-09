@@ -8,19 +8,23 @@ CSV_COLUMNS = ["Visit ID", "Branch", "Planned Start", "Planned End", "Service Us
                "Status", "Check In", "Check Out", "Note"]
 
 # JSON field for each CSV column. Dotted paths reach into nested objects.
-# Best guesses until confirmed by the "Check connection" probe on Ash's laptop:
-# the probe reports the real key names (never values) of one result row.
+# Key names CONFIRMED by the probe on Ash's laptop, 09/12/2026.
 FIELD_MAP = {
     "Visit ID": "id",
     "Branch": "branchName",
     "Planned Start": "startDateTime",
     "Planned End": "endDateTime",
-    "Service User": "serviceUserName",
-    "Carer": "carerName",
+    "Service User": "customer",
+    "Carer": "assignee",
     "Status": "status",
     "Check In": "checkInDateTime",
     "Check Out": "checkOutDateTime",
     "Note": "note",
+}
+
+# Used when the main field is empty.
+FIELD_FALLBACKS = {
+    "Service User": ["customerCase.customerName"],
 }
 
 PAGE_SIZE = 500
@@ -67,7 +71,21 @@ def _get(row: dict, dotted: str):
         if not isinstance(cur, dict):
             return None
         cur = cur.get(part)
+    if isinstance(cur, dict):  # an object (e.g. a person): use its name
+        for k in ("fullName", "name", "customerName", "displayName"):
+            if cur.get(k):
+                return cur[k]
+        return None
     return cur
+
+
+def field(row: dict, col: str):
+    v = _get(row, FIELD_MAP[col])
+    for alt in FIELD_FALLBACKS.get(col, []):
+        if v not in (None, ""):
+            break
+        v = _get(row, alt)
+    return v
 
 
 def rows_to_csv(results: list[dict], path: Path, include_preston: bool = False) -> int:
@@ -78,14 +96,14 @@ def rows_to_csv(results: list[dict], path: Path, include_preston: bool = False) 
         for r in results:
             if r.get("isDeleted") is True:
                 continue
-            branch = str(_get(r, FIELD_MAP["Branch"]) or "")
+            branch = str(field(r, "Branch") or "")
             if not include_preston and branch.strip().lower().startswith("preston"):
                 continue
-            if not _get(r, FIELD_MAP["Planned Start"]):
+            if not field(r, "Planned Start"):
                 continue  # the tracker cannot place a visit with no planned start
             vals = []
             for col in CSV_COLUMNS:
-                v = _get(r, FIELD_MAP[col])
+                v = field(r, col)
                 vals.append("" if v is None else str(v))  # timestamps kept exactly as the API gives them (UTC)
             w.writerow(vals)
             n += 1

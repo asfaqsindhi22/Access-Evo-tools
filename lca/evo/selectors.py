@@ -22,10 +22,12 @@ def postback_wait() -> float:
     return float(os.environ.get("LCA_POSTBACK_WAIT", "3"))
 
 
-# Signed in = the app launcher (top left) is visible. GUESS: attribute match.
-LAUNCHER = "[aria-label*='launcher' i]"
-MENU_PRODUCTS = "Products"
-PEOPLE_PLANNER = "People Planner"
+# Signed in = the Access Button (app launcher, top left) is visible. CONFIRMED by probe 09/12/2026.
+LAUNCHER = "button.access-button-header, button[aria-label='Access Button']"
+MENU_PRODUCTS = "Products"          # GUESS: clicked only if present
+PEOPLE_PLANNER = "People Planner"   # GUESS: menu item text
+PP_OPEN_TIMEOUT_S = 30
+MENU_CLICK_TIMEOUT_MS = 10000       # a wrong guess fails in 10 s, not the 30 s default
 
 # People Planner: Monitoring > Visit (hover) > EMS > Analysis
 EMS_MENU_PATH = ["Monitoring", "Visit", "EMS"]

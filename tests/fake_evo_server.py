@@ -8,8 +8,8 @@ ROOT = Path(__file__).parent / "fake_evo"
 
 
 class FakeEvo:
-    def __init__(self, ems_file: Path, cp_rows=None, auto_signin=0.0):
-        self.ems_file, self.cp_rows, self.auto_signin = ems_file, cp_rows or [], auto_signin
+    def __init__(self, ems_file: Path, cp_rows=None, auto_signin=0.0, pp_inline=False):
+        self.ems_file, self.cp_rows, self.auto_signin, self.pp_inline = ems_file, cp_rows or [], auto_signin, pp_inline
         outer = self
 
         class H(SimpleHTTPRequestHandler):
@@ -30,7 +30,7 @@ class FakeEvo:
 
             def do_GET(self):
                 if self.path in ("/", "/index.html"):
-                    html = (ROOT / "index.html").read_text().replace("{{AUTO}}", str(outer.auto_signin))
+                    html = (ROOT / "index.html").read_text().replace("{{AUTO}}", str(outer.auto_signin)).replace("{{PP_INLINE}}", "true" if outer.pp_inline else "false")
                     return self._send(html.encode(), "text/html")
                 if self.path.endswith(".aspx"):
                     return self._send((ROOT / self.path.lstrip("/")).read_bytes(), "text/html")

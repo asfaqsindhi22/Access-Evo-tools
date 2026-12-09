@@ -138,22 +138,57 @@ def wait_for_signin(ctx, timeout_s: int, confirmed=None, progress=None, remind_e
     raise SignInTimeout()
 
 
+def _live(handle) -> bool:
+    try:
+        return not (handle.is_detached() if hasattr(handle, "is_detached") else handle.is_closed())
+    except PlaywrightError:
+        return False
+
+
 def open_people_planner(ctx):
+    """Access Button > (Products) > People Planner. People Planner may open in a new tab
+    or inside the Access workspace (an iframe); either way return something that can be
+    hovered and clicked (a Page or a Frame)."""
     cached = getattr(ctx, "_lca_pp", None)
-    if cached is not None and not cached.is_closed():
+    if cached is not None and _live(cached):
         return cached
     home = signed_in_page(ctx)
     if home is None:
         raise SignInTimeout()
+    step = "people_planner:launcher"
     try:
-        home.locator(sel.LAUNCHER).first.click()
-        home.get_by_text(sel.MENU_PRODUCTS, exact=True).first.click()
-        with ctx.expect_page(timeout=60000) as info:
-            home.get_by_text(sel.PEOPLE_PLANNER, exact=True).first.click()
-        pp = info.value
-        pp.wait_for_load_state()
+        home.locator(sel.LAUNCHER).first.click(timeout=sel.MENU_CLICK_TIMEOUT_MS)
+        step = "people_planner:menu_item"
+        try:
+            home.get_by_text(sel.MENU_PRODUCTS, exact=True).first.click(timeout=3000)
+        except PlaywrightError:
+            pass  # no "Products" heading in this Access: go straight to the item
+        item = home.get_by_text(sel.PEOPLE_PLANNER, exact=True).first
+        item.wait_for(state="visible", timeout=sel.MENU_CLICK_TIMEOUT_MS)
+        pages_before = set(ctx.pages)
+        frames_before = {f: f.url for f in home.frames}
+        item.click()
+        step = "people_planner:open"
+        deadline = time.monotonic() + sel.PP_OPEN_TIMEOUT_S
+        pp = None
+        while pp is None and time.monotonic() < deadline:
+            new_pages = [p for p in ctx.pages if p not in pages_before and not p.is_closed()]
+            if new_pages:
+                pp = new_pages[-1]
+                pp.wait_for_load_state()
+                break
+            # a new iframe, or the workspace iframe that already existed moving to People Planner
+            new_frames = [f for f in home.frames if f is not home.main_frame
+                          and f.url not in ("", "about:blank") and frames_before.get(f) != f.url]
+            if new_frames:
+                pp = new_frames[-1]
+                pp.wait_for_load_state()
+                break
+            home.wait_for_timeout(500)
+        if pp is None:
+            raise NavigationError(step)
     except PlaywrightError:
-        raise nav_failure(ctx, "people_planner") from None
+        raise nav_failure(ctx, step) from None
     ctx._lca_pp = pp
     return pp
 
@@ -175,26 +210,49 @@ def open_ems_analysis(ctx):
         for label in sel.EMS_MENU_PATH:
             pp.get_by_text(label, exact=True).first.hover()
         pp.get_by_text(sel.EMS_ITEM, exact=True).first.click()
+        page = pp if hasattr(pp, "is_closed") else pp.page
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             frame = find_ems_frame(ctx)
             if frame is not None:
                 frame.wait_for_load_state()
                 return frame
-            pp.wait_for_timeout(500)
+            page.wait_for_timeout(500)
     except PlaywrightError:
         pass
     raise nav_failure(ctx, "ems_frame")
 
 
-def open_care_planning(ctx, timeout_s: int = 120):
+def _cp_page(ctx):
     for p in ctx.pages:
-        if p.url.startswith(sel.cp_url()):
-            page = p
-            break
-    else:
+        try:
+            if not p.is_closed() and p.url.startswith(sel.cp_url()):
+                return p
+        except PlaywrightError:
+            pass
+    return None
+
+
+def prefetch_care_planning(ctx) -> None:
+    """Start Care Planning loading in its own tab straight after sign-in, without waiting:
+    it signs itself in while People Planner and EMS are worked on, so it is ready later."""
+    if _cp_page(ctx) is not None:
+        return
+    try:
+        home = signed_in_page(ctx)
         page = ctx.new_page()
-        page.goto(sel.cp_url())
+        page.goto(sel.cp_url(), wait_until="commit")
+        if home is not None:
+            home.bring_to_front()
+    except PlaywrightError:
+        pass  # open_care_planning tries again when it is needed
+
+
+def open_care_planning(ctx, timeout_s: int = 120):
+    page = _cp_page(ctx)
+    if page is None:
+        page = ctx.new_page()
+        page.goto(sel.cp_url(), wait_until="commit")
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         try:
@@ -202,7 +260,7 @@ def open_care_planning(ctx, timeout_s: int = 120):
                 return page
         except PlaywrightError:
             pass
-        page.wait_for_timeout(1000)
+        page.wait_for_timeout(300)
     raise SignInTimeout()
 
 

@@ -1,9 +1,10 @@
 <!doctype html><html><head><title>Fake Access</title></head><body>
 <div id="signin" style="display:none"><input type="password" name="pw"><button id="fake-signin" onclick="signIn()">Sign in</button></div>
 <div id="home" style="display:none">
-  <button aria-label="App launcher" onclick="document.getElementById('menu').style.display='block'">Apps</button>
+  <button aria-label="Access Button" class="access-button-header access-button-badgeDisabled" onclick="document.getElementById('menu').style.display='block'"></button>
   <div id="menu" style="display:none"><a href="#" onclick="document.getElementById('products').style.display='block';return false">Products</a>
-    <div id="products" style="display:none"><a href="/pp.html" target="_blank">People Planner</a> <a href="/cp.html" target="_blank">Care Planning</a></div></div>
+    <div id="products" style="display:none"><a href="/pp.html" id="ppLink">People Planner</a> <a href="/cp.html" target="_blank">Care Planning</a></div></div>
+  <iframe id="workspace" style="width:1000px;height:500px;display:none"></iframe>
 </div>
 <script>
 function signIn(){ localStorage.setItem('signedin','1'); show(); }
@@ -11,5 +12,11 @@ function show(){ const s = localStorage.getItem('signedin')==='1';
   document.getElementById('signin').style.display = s?'none':'block';
   document.getElementById('home').style.display = s?'block':'none'; }
 show();
+const PP_INLINE = {{PP_INLINE}};
+document.getElementById('ppLink').onclick = (e) => {
+  e.preventDefault();
+  if (PP_INLINE) { const w = document.getElementById('workspace'); w.style.display = 'block'; w.src = '/pp.html'; }
+  else window.open('/pp.html', '_blank');
+};
 const AUTO = {{AUTO}}; if (AUTO >= 0) setTimeout(signIn, AUTO*1000);
 </script></body></html>

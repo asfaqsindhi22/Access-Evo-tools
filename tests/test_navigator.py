@@ -93,11 +93,12 @@ def test_probe_returns_no_values(fake, ctx):
     assert "Alpha" not in out and "Bravo" not in out and "fake-token" not in out
     res = json.loads(out)
     steps = {s["step"]: s["ok"] for s in res["steps"]}
-    assert steps == {"signed_in": True, "people_planner": True, "ems_frame": True, "ems_controls": True,
+    assert steps == {"signed_in": True, "launcher_menu": True, "people_planner": True, "ems_frame": True, "ems_controls": True,
                      "care_planning_rest": True}
     names = {c["name"] for c in res["ems_controls"]}
     assert {"ddlType", "ddlBranch", "btnExport"} <= names
-    assert "serviceUserName" in res["cp_keys"] or FIELD_MAP["Service User"] in res["cp_keys"]
+    assert FIELD_MAP["Service User"] in res["cp_keys"]
+    assert "People Planner" in res["launcher_menu"]
 
 
 def test_session_expired_mid_run_says_signin_needed(fake, ctx, tmp_path, monkeypatch):
@@ -176,3 +177,31 @@ def test_all_windows_closed_is_browser_closed():
             raise S.PlaywrightError("Target page, context or browser has been closed")
     with pytest.raises(S.BrowserClosed):
         S.wait_for_signin(Ctx(), timeout_s=3)
+
+
+def test_export_when_people_planner_opens_inside_workspace(fake, ctx, tmp_path):
+    fake.pp_inline = True
+    S.wait_for_signin(ctx, timeout_s=20)
+    dest = tmp_path / "dl"
+    dest.mkdir()
+    p = export_ems(ctx, D, D, "All except Preston", dest)
+    assert openpyxl.load_workbook(p).active["A1"].value == TITLE
+
+
+def test_launcher_is_the_real_access_button(fake, ctx):
+    S.wait_for_signin(ctx, timeout_s=20)
+    page = S.signed_in_page(ctx)
+    assert page.locator("button[aria-label='Access Button']").count() == 1
+    assert S._is_signed_in(page)
+
+
+def test_probe_reports_launcher_menu_and_failed_step(fake, ctx, monkeypatch):
+    from lca.evo import selectors as sel
+    S.wait_for_signin(ctx, timeout_s=20)
+    monkeypatch.setattr(sel, "PEOPLE_PLANNER", "No Such Product")
+    ctx.set_default_timeout(3000)
+    res = probe(ctx)
+    assert "People Planner" in res["launcher_menu"] and "Products" in res["launcher_menu"]
+    pp = [s for s in res["steps"] if s["step"] == "people_planner"][0]
+    assert pp["ok"] is False and pp["failed_at"] == "people_planner:menu_item"
+    assert "after_people_planner" in res
