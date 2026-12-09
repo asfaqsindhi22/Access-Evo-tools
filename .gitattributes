@@ -1,0 +1,4 @@
+# Keep files byte-for-byte on every system (the vendored tracker is hash-checked).
+* text=auto eol=lf
+lca/tracker/vendor/** -text
+*.xlsx binary
