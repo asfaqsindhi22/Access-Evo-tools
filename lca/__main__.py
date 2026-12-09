@@ -1,6 +1,9 @@
 """Start the app: a local server on 127.0.0.1 and Ash's browser on its page.
 Only one copy runs: a second launch just opens the page of the running one."""
 import json
+import logging
+import logging.handlers
+import os
 import secrets
 import socket
 import sys
@@ -50,7 +53,42 @@ def startup_cleanup() -> None:
     purge_work_root()
 
 
+def setup_logging():
+    """pythonw.exe (the desktop shortcut) gives no console: sys.stdout/stderr are None,
+    which crashes anything that prints. Point them at nothing and keep a small local
+    log of startup warnings and errors (no client data is logged)."""
+    from . import paths
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w")
+    d = paths.app_data_dir() / "logs"
+    d.mkdir(parents=True, exist_ok=True)
+    handler = logging.handlers.RotatingFileHandler(d / "app.log", maxBytes=512_000, backupCount=2, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    root = logging.getLogger()
+    root.handlers[:] = [handler]
+    root.setLevel(logging.WARNING)
+    return d / "app.log"
+
+
+def show_error(text: str) -> None:
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, text, "Local Care Assistant", 0x10)
+
+
 def main(argv=None) -> int:
+    log_file = setup_logging()
+    try:
+        return _main(argv)
+    except Exception:
+        logging.getLogger("lca").exception("Local Care Assistant could not start")
+        show_error(f"Local Care Assistant could not start.\n\nDetails were saved in:\n{log_file}")
+        return 1
+
+
+def _main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if "--selftest" in argv:
         from .selftest import selftest
@@ -64,7 +102,8 @@ def main(argv=None) -> int:
     from . import app as appmod
     port, token = free_port(), secrets.token_urlsafe(24)
     appmod.configure(token)
-    server = uvicorn.Server(uvicorn.Config(appmod.app, host=HOST, port=port, log_level="warning", access_log=False))
+    server = uvicorn.Server(uvicorn.Config(appmod.app, host=HOST, port=port, log_level="warning",
+                                           access_log=False, log_config=None))
     appmod.on_quit(lambda: setattr(server, "should_exit", True))
     write_instance(port, token)
     threading.Timer(1.0, lambda: webbrowser.open(f"http://{HOST}:{port}/?t={token}")).start()
