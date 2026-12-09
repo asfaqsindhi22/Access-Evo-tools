@@ -121,3 +121,20 @@ Builder's proposal; Ash can reorder.
 - The Visit Time Tracker and carer direction produce the same counts as the current Claude runs on the same input.
 - A care plan draft passes the rule checker, and Ash rates it usable with light edits.
 - No task takes Ash longer than doing it by hand.
+
+## 9. Change, 9 December 2026: local storage allowed, internet is the line (Ash)
+
+Ash's own words: "I don't mind a local LLM storing client's data as long as nothing is going on the internet". He also said OneDrive syncing is fine.
+
+This replaces the "delete everything" parts of sections 2, 3 and 5.
+
+- **Stay signed in.** The app's browser profile is no longer wiped after each run, so Access and Care Planning sign-ins last as long as Access allows.
+- **Keep downloads.** Each run's EMS export and Care Planning notes are kept locally at `%LOCALAPPDATA%\LocalCareAssistant\archive\visit-time-tracker\<start>_<end>\`. Running the same dates again reuses them, unless Ash ticks "Download fresh from Access". Later plans (the MDT summary and register) can read this archive.
+- **Temporary work folder:** still emptied, because it only ever holds half-finished files.
+- **Run records:** still hold no values.
+- **Nothing over the internet:**
+  - **The app's browser can only reach Access.** It only loads pages from the allowed websites: the Access hosts, the usual Microsoft sign-in hosts, and any website Ash allows. Everything else is blocked.
+  - **Blocked websites are listed by name only**, in the progress log and in the "Check connection" report. Each has an **Allow** button, so a sign-in page that needs another website can be fixed with one click.
+  - **Chrome's background services are off:** crash reports, update checks, safe browsing, sync, translate and so on.
+- **What uninstalling removes:** the archive, the browser profile and the work folder. Reports in Documents are kept.
+- Unchanged: "Ask Claude" remains the only route out, by copy and paste, and Ash approves every word.
