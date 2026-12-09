@@ -51,6 +51,7 @@ class TaskRun:
         self.page_text_read_from_client_screens = False
         self.work_dir: Path | None = None
         self.record_path: Path | None = None
+        self.work_folder_empty = True
 
     def __enter__(self) -> "TaskRun":
         self.started = dt.datetime.now()
@@ -78,6 +79,7 @@ class TaskRun:
             empty = not any(paths.work_root().iterdir())
         except OSError:
             empty = False
+        self.work_folder_empty = empty
         rec = {
             "task": self.task,
             "purpose": self.purpose,

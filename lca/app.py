@@ -3,14 +3,54 @@ import datetime as dt
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse
+import hmac
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import jobs, paths, settings
 from .tasks import probe_task, visit_time_tracker as vtt
 
 STATIC = Path(__file__).parent / "static"
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+# Refuse any Host other than this laptop: blocks DNS-rebinding pages in Ash's browser.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+app.state.token = None
+_quit_callbacks = []
+
+
+def configure(token):
+    """Per-launch secret. The page gets it in its URL and sends it on every /api call,
+    so other websites open in Ash's browser cannot start or read jobs."""
+    app.state.token = token
+
+
+def on_quit(cb) -> None:
+    _quit_callbacks.clear()
+    _quit_callbacks.append(cb)
+
+
+@app.middleware("http")
+async def require_token(request: Request, call_next):
+    tok = app.state.token
+    if tok and request.url.path.startswith("/api/"):
+        sent = request.headers.get("x-lca-token", "")
+        if not hmac.compare_digest(sent, tok):
+            return JSONResponse({"detail": "Not allowed"}, status_code=403)
+    return await call_next(request)
+
+
+@app.get("/api/ping")
+def ping():
+    return {"app": "lca"}
+
+
+@app.post("/api/quit")
+def quit_app():
+    for cb in list(_quit_callbacks):
+        cb()
+    return {"ok": True}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -41,10 +81,11 @@ async def tracker(start: str = Form(...), end: str = Form(...), branch: str = Fo
     if e < s:
         raise HTTPException(400, "The end date is before the start date.")
     data = await ems.read() if ems is not None and ems.filename else None
-    settings.save_settings({"branch": branch})
     # vtt.run is looked up at call time so tests can stub it.
-    return _start(lambda run, **k: vtt.run(run=run, **k), vtt.TASK, vtt.PURPOSE,
-                  start=s, end=e, branch=branch, ems_bytes=data or None)
+    started = _start(lambda run, **k: vtt.run(run=run, **k), vtt.TASK, vtt.PURPOSE,
+                     start=s, end=e, branch=branch, ems_bytes=data or None)
+    settings.save_settings({"branch": branch})
+    return started
 
 
 @app.post("/api/probe")

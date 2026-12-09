@@ -5,7 +5,7 @@ from pathlib import Path
 from playwright.sync_api import Error as PlaywrightError
 
 from . import selectors as sel
-from .session import NavigationError, open_ems_analysis
+from .session import nav_failure, open_ems_analysis
 
 
 def _settle(frame) -> None:
@@ -36,7 +36,7 @@ def export_ems(ctx, start: dt.date, end: dt.date, branch: str, dest: Path) -> Pa
             frame.locator(sel.EMS_EXPORT).first.click()
         d = info.value
     except PlaywrightError:
-        raise NavigationError("ems_export") from None
+        raise nav_failure(ctx, "ems_export") from None
     out = Path(dest) / (d.suggested_filename or "EMSAnalysis.xlsx")
     d.save_as(out)
     return out

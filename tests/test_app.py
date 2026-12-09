@@ -14,13 +14,13 @@ SIGNIN_MSG = "Sign-in needed: please sign in to Access in the browser window, th
 
 @pytest.fixture
 def client():
-    return TestClient(appmod.app)
+    return TestClient(appmod.app, base_url="http://127.0.0.1")
 
 
 @pytest.fixture
 def stub_nav(monkeypatch):
     class Ctx: pass
-    monkeypatch.setattr(vtt, "open_session", lambda headless=False: Ctx())
+    monkeypatch.setattr(vtt, "open_session", lambda **k: Ctx())
     monkeypatch.setattr(vtt, "close_session", lambda ctx: None)
     monkeypatch.setattr(vtt, "wait_for_signin", lambda ctx, timeout_s: None)
 
@@ -115,10 +115,22 @@ def test_server_binds_localhost_only():
 def test_probe_job_returns_structure(client, monkeypatch):
     from lca.tasks import probe_task
     class Ctx: pass
-    monkeypatch.setattr(probe_task, "open_session", lambda headless=False: Ctx())
+    monkeypatch.setattr(probe_task, "open_session", lambda **k: Ctx())
     monkeypatch.setattr(probe_task, "close_session", lambda ctx: None)
     monkeypatch.setattr(probe_task, "wait_for_signin", lambda ctx, timeout_s: None)
     monkeypatch.setattr(probe_task, "probe", lambda ctx: {"frames": []})
     r = client.post("/api/probe")
     s = _wait(client, r.json()["job_id"])
     assert s["state"] == "done" and s["result"] == {"frames": []}
+
+
+def test_failed_run_still_records_data_read(client, stub_nav, monkeypatch):
+    def boom(ctx, start, end, dest):
+        raise RuntimeError("x")
+    monkeypatch.setattr(vtt, "pull_care_planning", boom)
+    r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x"})
+    _wait(client, r.json()["job_id"])
+    import json
+    from lca import paths
+    rec = json.loads(sorted((paths.app_data_dir() / "run-records").glob("*.json"))[-1].read_text())
+    assert {"client names", "carer names", "visit times"} <= set(rec["data_types_read"])

@@ -2,6 +2,7 @@
 this code never types, reads or stores a password."""
 import datetime as dt
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -25,20 +26,49 @@ class NavigationError(Exception):
     """A step of the fixed route did not find what it expected (page layout changed)."""
 
 
-def open_session(headless: bool = False):
+# Profile parts that can hold page data. Everything else (mainly cookies, so Ash
+# stays signed in between runs) is kept. Removed after every session.
+PROFILE_DATA = {
+    "Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache",
+    "GrShaderCache", "ShaderCache", "IndexedDB", "Local Storage", "Session Storage",
+    "Service Worker", "blob_storage", "File System", "WebStorage", "Shared Dictionary",
+    "History", "History-journal", "Visited Links", "Top Sites", "Top Sites-journal",
+    "Favicons", "Favicons-journal", "Sessions", "Download Service", "Crashpad",
+}
+
+
+def profile_dir() -> Path:
+    return paths.app_data_dir() / "browser-profile"
+
+
+def clean_profile(prof: Path) -> None:
+    if not prof.exists():
+        return
+    for p in sorted(prof.rglob("*"), key=lambda x: len(x.parts)):
+        if p.name in PROFILE_DATA and p.exists():
+            try:
+                shutil.rmtree(p) if p.is_dir() else p.unlink()
+            except OSError:
+                pass  # retried after the next session
+
+
+def open_session(headless: bool = False, downloads_dir: Path | None = None):
+    prof = profile_dir()
+    clean_profile(prof)
     pw = sync_playwright().start()
+    kw = dict(headless=headless, accept_downloads=True,
+              executable_path=os.environ.get("LCA_CHROMIUM_PATH") or None,
+              no_viewport=not headless, args=["--disk-cache-size=1"])
+    if downloads_dir is not None:
+        Path(downloads_dir).mkdir(parents=True, exist_ok=True)
+        kw["downloads_path"] = str(downloads_dir)  # Playwright's own copy stays in the work folder
     try:
-        ctx = pw.chromium.launch_persistent_context(
-            str(paths.app_data_dir() / "browser-profile"),
-            headless=headless,
-            accept_downloads=True,
-            executable_path=os.environ.get("LCA_CHROMIUM_PATH") or None,
-            no_viewport=not headless,
-        )
+        ctx = pw.chromium.launch_persistent_context(str(prof), **kw)
     except Exception:
         pw.stop()
         raise
     ctx._lca_pw = pw
+    ctx.set_default_timeout(int(os.environ.get("LCA_ACTION_TIMEOUT_MS", "30000")))
     return ctx
 
 
@@ -47,6 +77,25 @@ def close_session(ctx) -> None:
         ctx.close()
     finally:
         ctx._lca_pw.stop()
+        clean_profile(profile_dir())
+
+
+def still_signed_in(ctx) -> bool:
+    """Reload the Access home page and check the launcher is still there."""
+    for p in ctx.pages:
+        if p.url.startswith(sel.start_url()):
+            try:
+                p.reload()
+                p.wait_for_timeout(1500)
+                return _is_signed_in(p)
+            except PlaywrightError:
+                return False
+    return False
+
+
+def nav_failure(ctx, step: str) -> Exception:
+    """A step failed: if Access signed Ash out, say so; otherwise the page changed."""
+    return SignInTimeout() if not still_signed_in(ctx) else NavigationError(step)
 
 
 def _is_signed_in(page) -> bool:
@@ -94,7 +143,7 @@ def open_people_planner(ctx):
         pp = info.value
         pp.wait_for_load_state()
     except PlaywrightError:
-        raise NavigationError("people_planner") from None
+        raise nav_failure(ctx, "people_planner") from None
     ctx._lca_pp = pp
     return pp
 
@@ -125,7 +174,7 @@ def open_ems_analysis(ctx):
             pp.wait_for_timeout(500)
     except PlaywrightError:
         pass
-    raise NavigationError("ems_frame")
+    raise nav_failure(ctx, "ems_frame")
 
 
 def open_care_planning(ctx, timeout_s: int = 120):

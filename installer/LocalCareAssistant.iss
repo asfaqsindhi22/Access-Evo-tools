@@ -37,4 +37,31 @@ Filename: "{sys}\wscript.exe"; Parameters: """{app}\launch.vbs"""; Description: 
 [UninstallDelete]
 ; Temp files made from client data are always removed. Saved reports are kept.
 Type: filesandordirs; Name: "{localappdata}\LocalCareAssistant\work"
+Type: filesandordirs; Name: "{localappdata}\LocalCareAssistant\browser-profile"
+Type: files; Name: "{localappdata}\LocalCareAssistant\instance.json"
 Type: filesandordirs; Name: "{app}"
+
+[Code]
+// Stop a running copy (a windowless pythonw from this install) before updating or uninstalling.
+procedure StopRunningApp();
+var
+  Code: Integer;
+  Dir: String;
+begin
+  Dir := ExpandConstant('{localappdata}\Programs\LocalCareAssistant\*');
+  Exec('powershell.exe',
+    '-NoProfile -Command "Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like ''' + Dir + ''' } | Stop-Process -Force"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopRunningApp();
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  StopRunningApp();
+  Result := True;
+end;

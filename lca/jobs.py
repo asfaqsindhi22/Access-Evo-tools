@@ -26,7 +26,7 @@ _lock = threading.Lock()
 _running: str | None = None
 
 
-def friendly(exc: BaseException) -> str:
+def friendly(exc: BaseException, work_folder_empty: bool = True) -> str:
     if isinstance(exc, UserFacingError):
         return str(exc)
     if isinstance(exc, NavigationError):
@@ -35,6 +35,9 @@ def friendly(exc: BaseException) -> str:
     for cls, msg in FRIENDLY.items():
         if isinstance(exc, cls):
             return msg
+    if not work_folder_empty:
+        return (f"Something went wrong ({type(exc).__name__}). Some temporary files could not be deleted; "
+                "they will be removed at the next run.")
     return f"Something went wrong ({type(exc).__name__}). The work folder has been emptied."
 
 
@@ -55,8 +58,10 @@ def start(fn, task: str, purpose: str, **kwargs) -> str:
                 job["run"] = run
                 job["result"] = fn(run=run, **kwargs)
             job["state"] = "done"
+            if not job["run"].work_folder_empty:
+                job["run"].progress("Note: some temporary files could not be deleted; they will be removed at the next run.")
         except BaseException as e:  # noqa: BLE001 - every failure must reach the page
-            job["error"] = friendly(e)
+            job["error"] = friendly(e, getattr(job["run"], "work_folder_empty", True))
             job["state"] = "failed"
         finally:
             if job["run"] is not None:

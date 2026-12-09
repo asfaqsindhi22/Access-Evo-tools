@@ -36,7 +36,8 @@
 <body>
 <header>
   <h1>Local Care Assistant</h1>
-  <small>Everything stays on this computer</small>
+  <span><small>Everything stays on this computer</small>
+  <button type="button" onclick="quitApp()" style="margin-left:12px;padding:4px 10px;font-size:13px">Quit</button></span>
 </header>
 <main>
   <section class="card">
@@ -72,6 +73,10 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
+const TOKEN = new URLSearchParams(location.search).get('t') || sessionStorage.getItem('lcaToken') || '';
+if (TOKEN) { sessionStorage.setItem('lcaToken', TOKEN); history.replaceState(null, '', '/'); }
+const api = (url, opts = {}) => fetch(url, {...opts, headers: {...(opts.headers || {}), 'X-LCA-Token': TOKEN}});
+const detail = e => typeof e.detail === 'string' ? e.detail : 'Could not start: please check the dates.';
 const iso = d => d.toISOString().slice(0, 10);
 function localDate(offsetDays) { const d = new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate() + offsetDays); return d; }
 function setYesterday() { const y = iso(localDate(-1)); $('start').value = y; $('end').value = y; }
@@ -82,7 +87,7 @@ function setWeekend() {
   $('start').value = iso(sat); $('end').value = iso(sun);
 }
 async function loadSettings() {
-  const r = await fetch('/api/settings'); const s = await r.json();
+  const r = await api('/api/settings'); const s = await r.json();
   $('branch').value = s.branch; setYesterday();
 }
 function busy(on) { $('run').disabled = on; }
@@ -91,7 +96,7 @@ function addLog(text, cls) { const li = document.createElement('li'); li.textCon
 async function poll(jobId, onDone) {
   let shown = 0;
   for (;;) {
-    const r = await fetch('/api/jobs/' + jobId); const s = await r.json();
+    const r = await api('/api/jobs/' + jobId); const s = await r.json();
     for (; shown < s.messages.length; shown++) addLog(s.messages[shown]);
     if (s.state === 'done') { busy(false); onDone(s.result); return; }
     if (s.state === 'failed') { addLog(s.error, 'err'); busy(false); return; }
@@ -106,8 +111,8 @@ async function runTracker() {
   fd.append('start', $('start').value); fd.append('end', $('end').value); fd.append('branch', $('branch').value);
   if ($('ems').files[0]) fd.append('ems', $('ems').files[0]);
   startUI();
-  const r = await fetch('/api/tracker', {method: 'POST', body: fd});
-  if (!r.ok) { const e = await r.json(); addLog(e.detail || 'Could not start.', 'err'); busy(false); return; }
+  const r = await api('/api/tracker', {method: 'POST', body: fd});
+  if (!r.ok) { const e = await r.json(); addLog(detail(e), 'err'); busy(false); return; }
   poll((await r.json()).job_id, showTracker);
 }
 
@@ -128,8 +133,8 @@ function showTracker(res) {
 
 async function runProbe() {
   startUI();
-  const r = await fetch('/api/probe', {method: 'POST'});
-  if (!r.ok) { const e = await r.json(); addLog(e.detail || 'Could not start.', 'err'); busy(false); return; }
+  const r = await api('/api/probe', {method: 'POST'});
+  if (!r.ok) { const e = await r.json(); addLog(detail(e), 'err'); busy(false); return; }
   poll((await r.json()).job_id, res => {
     const text = JSON.stringify(res, null, 2);
     $('result').innerHTML = '<p class="muted">This shows only the layout of the Access pages (no names or notes). ' +
@@ -138,7 +143,13 @@ async function runProbe() {
   });
 }
 function copyProbe() { navigator.clipboard.writeText($('probeOut').textContent); addLog('Copied.', 'done'); }
-async function openFolder() { await fetch('/api/open-output', {method: 'POST'}); }
+async function openFolder() { await api('/api/open-output', {method: 'POST'}); }
+async function quitApp() {
+  if (!confirm('Close Local Care Assistant?')) return;
+  await api('/api/quit', {method: 'POST'});
+  document.body.innerHTML = '<main><div class="card"><h2>Local Care Assistant has closed.</h2>' +
+    '<p>Open it again from the desktop shortcut.</p></div></main>';
+}
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 loadSettings();
 </script>

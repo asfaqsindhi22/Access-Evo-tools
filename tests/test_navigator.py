@@ -98,3 +98,36 @@ def test_probe_returns_no_values(fake, ctx):
     names = {c["name"] for c in res["ems_controls"]}
     assert {"ddlType", "ddlBranch", "btnExport"} <= names
     assert "serviceUserName" in res["cp_keys"] or FIELD_MAP["Service User"] in res["cp_keys"]
+
+
+def test_session_expired_mid_run_says_signin_needed(fake, ctx, tmp_path, monkeypatch):
+    monkeypatch.setenv("LCA_ACTION_TIMEOUT_MS", "3000")
+    S.wait_for_signin(ctx, timeout_s=20)
+    ctx.set_default_timeout(3000)
+    fake.auto_signin = -1  # the fake must not sign itself back in on reload
+    S.signed_in_page(ctx).evaluate("localStorage.removeItem('signedin')")  # Access logs Ash out
+    dest = tmp_path / "dl"
+    dest.mkdir()
+    with pytest.raises(S.SignInTimeout):
+        export_ems(ctx, D, D, "All except Preston", dest)
+
+
+def test_downloads_stay_in_work_folder(fake, tmp_path):
+    dl = tmp_path / "pw-downloads"
+    c = S.open_session(headless=True, downloads_dir=dl)
+    try:
+        S.wait_for_signin(c, timeout_s=20)
+        dest = tmp_path / "dest"
+        dest.mkdir()
+        export_ems(c, D, D, "All except Preston", dest)
+        assert dl.is_dir() and any(dl.iterdir())
+    finally:
+        S.close_session(c)
+
+
+def test_close_session_cleans_profile_cache(fake):
+    c = S.open_session(headless=True)
+    S.wait_for_signin(c, timeout_s=20)
+    S.close_session(c)
+    prof = paths.app_data_dir() / "browser-profile"
+    assert not list(prof.rglob("Cache")) and not list(prof.rglob("Local Storage"))

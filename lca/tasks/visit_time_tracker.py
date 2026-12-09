@@ -27,18 +27,24 @@ def run(run, start: dt.date, end: dt.date, branch: str, ems_bytes: bytes | None 
         ems_path = work / "EMSAnalysis.xlsx"
         ems_path.write_bytes(ems_bytes)
         run.progress("Using the EMS file you provided.")
+        for kind in ("client names", "carer names", "visit times", "funder"):
+            run.note_read(kind)
     notes = work / "CarePlanningNotes.csv"
 
     run.progress("Opening Access. Please sign in in the browser window if asked.")
-    ctx = open_session(headless=False)
+    ctx = open_session(headless=False, downloads_dir=work / "downloads")
     try:
         wait_for_signin(ctx, timeout_s=st["signin_timeout_s"])
         run.progress("Signed in.")
         if ems_path is None:
             run.progress("Downloading the EMS export (this takes a little while)...")
             ems_path = export_ems(ctx, start, end, branch, work)
+            for kind in ("client names", "carer names", "visit times", "funder"):
+                run.note_read(kind)
             run.progress("EMS export downloaded.")
         run.progress("Reading Care Planning notes...")
+        for kind in ("client names", "carer names", "visit times", "care notes"):
+            run.note_read(kind)  # noted before the pull: a failure part-way may already have read some
         try:
             n = pull_care_planning(ctx, start, end, notes)
         except CarePlanningError:
@@ -47,8 +53,6 @@ def run(run, start: dt.date, end: dt.date, branch: str, ems_bytes: bytes | None 
         run.progress(f"Care Planning notes: {n} visits.")
     finally:
         close_session(ctx)
-    for kind in ("client names", "carer names", "visit times", "funder", "care notes"):
-        run.note_read(kind)
 
     prev = st.get("last_tracker")
     prev_path = Path(prev) if prev and Path(prev).exists() else None
