@@ -4,9 +4,11 @@ import os
 from pathlib import Path
 
 import hmac
+import re
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import jobs, paths, settings
@@ -92,6 +94,26 @@ async def tracker(start: str = Form(...), end: str = Form(...), branch: str = Fo
 @app.post("/api/probe")
 def run_probe():
     return _start(lambda run: probe_task.run(run=run), probe_task.TASK, probe_task.PURPOSE)
+
+
+HOST_RE = re.compile(r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$")
+
+
+class AllowHost(BaseModel):
+    host: str
+
+
+@app.post("/api/allow-host")
+def allow_host(body: AllowHost):
+    host = body.host.strip().lower().rstrip(".")
+    if not HOST_RE.match(host):
+        raise HTTPException(400, "That is not a website name.")
+    s = settings.load_settings()
+    extra = list(s.get("extra_allowed_hosts") or [])
+    if host not in extra:
+        extra.append(host)
+    settings.save_settings({"extra_allowed_hosts": extra})
+    return {"ok": True, "message": f"Allowed {host}. Run again to use it."}
 
 
 @app.get("/api/jobs/{job_id}")

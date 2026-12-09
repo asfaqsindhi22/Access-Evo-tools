@@ -79,4 +79,5 @@ def status(job_id: str) -> dict | None:
         return None
     run = job["run"]
     msgs = list(run.messages) if (run is not None and job["state"] == "running") else list(job["messages"])
-    return {"state": job["state"], "messages": msgs, "result": job["result"], "error": job["error"]}
+    return {"state": job["state"], "messages": msgs, "result": job["result"], "error": job["error"],
+            "blocked_hosts": list(getattr(run, "blocked_hosts", []) or [])}

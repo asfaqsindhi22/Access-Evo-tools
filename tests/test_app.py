@@ -172,3 +172,29 @@ def test_upload_replaces_saved_ems(client, stub_nav, tmp_path):
     import openpyxl
     saved = archive.saved("visit-time-tracker", dt.date(2026, 12, 8), dt.date(2026, 12, 8))
     assert openpyxl.load_workbook(saved[0]).active["A1"].value == "Uploaded 08/12/2026"
+
+
+def test_job_status_lists_blocked(client, stub_nav, monkeypatch):
+    class Ctx:
+        _lca_blocked = {"cdn.example.net", "a.example.com"}
+    monkeypatch.setattr(vtt, "open_session", lambda **k: Ctx())
+    r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x"})
+    s = _wait(client, r.json()["job_id"])
+    assert s["blocked_hosts"] == ["a.example.com", "cdn.example.net"]
+
+
+def test_allow_host_persists(client):
+    from lca import settings
+    from lca.evo import netlock
+    r = client.post("/api/allow-host", json={"host": "SSO.Example.org"})
+    assert r.status_code == 200
+    assert r.json()["message"] == "Allowed sso.example.org. Run again to use it."
+    assert "sso.example.org" in settings.load_settings()["extra_allowed_hosts"]
+    assert netlock.is_allowed("sso.example.org")
+    client.post("/api/allow-host", json={"host": "sso.example.org"})
+    assert settings.load_settings()["extra_allowed_hosts"].count("sso.example.org") == 1
+
+
+def test_allow_host_rejects_bad_name(client):
+    for bad in ["", "http://x.com/a", "a b", "x" * 254, "../etc"]:
+        assert client.post("/api/allow-host", json={"host": bad}).status_code == 400

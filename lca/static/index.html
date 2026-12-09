@@ -53,6 +53,7 @@
     </div>
     <div class="row">
       <label>Already have the EMS file? (optional) <input type="file" id="ems" accept=".xlsx"></label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="fresh"> Download fresh from Access</label>
     </div>
     <div class="row">
       <button class="primary" id="run" onclick="runTracker()">Run</button>
@@ -64,6 +65,13 @@
   <section class="card" id="progressCard" hidden>
     <h2>Progress</h2>
     <ul id="log"></ul>
+  </section>
+
+  <section class="card" id="blockedCard" hidden>
+    <h2>Websites blocked</h2>
+    <p class="muted">The Access window tried to reach these websites and was stopped, because only Access is allowed.
+      If sign-in or a page didn't work, allow the website it needs and run again.</p>
+    <table id="blocked"></table>
   </section>
 
   <section class="card" id="resultCard" hidden>
@@ -98,9 +106,27 @@ async function poll(jobId, onDone) {
   for (;;) {
     const r = await api('/api/jobs/' + jobId); const s = await r.json();
     for (; shown < s.messages.length; shown++) addLog(s.messages[shown]);
+    if (s.state !== 'running') showBlocked(s.blocked_hosts || []);
     if (s.state === 'done') { busy(false); onDone(s.result); return; }
     if (s.state === 'failed') { addLog(s.error, 'err'); busy(false); return; }
     await new Promise(res => setTimeout(res, 1000));
+  }
+}
+function showBlocked(hosts) {
+  $('blockedCard').hidden = hosts.length === 0;
+  $('blocked').innerHTML = '';
+  for (const h of hosts) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td'); td.textContent = h;
+    const td2 = document.createElement('td'); td2.className = 'n';
+    const b = document.createElement('button'); b.textContent = 'Allow';
+    b.onclick = async () => {
+      const r = await api('/api/allow-host', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                              body: JSON.stringify({host: h})});
+      const j = await r.json(); b.disabled = true; b.textContent = r.ok ? 'Allowed' : 'Not allowed';
+      addLog(r.ok ? j.message : detail(j), r.ok ? 'done' : 'err');
+    };
+    td2.appendChild(b); tr.append(td, td2); $('blocked').appendChild(tr);
   }
 }
 function startUI() { $('log').innerHTML = ''; $('progressCard').hidden = false; $('resultCard').hidden = true; busy(true); }
@@ -110,6 +136,7 @@ async function runTracker() {
   const fd = new FormData();
   fd.append('start', $('start').value); fd.append('end', $('end').value); fd.append('branch', $('branch').value);
   if ($('ems').files[0]) fd.append('ems', $('ems').files[0]);
+  fd.append('fresh', $('fresh').checked ? 'true' : 'false');
   startUI();
   const r = await api('/api/tracker', {method: 'POST', body: fd});
   if (!r.ok) { const e = await r.json(); addLog(detail(e), 'err'); busy(false); return; }

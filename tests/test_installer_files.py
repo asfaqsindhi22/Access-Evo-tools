@@ -26,3 +26,9 @@ def test_selftest_exits_zero():
     r = subprocess.run([sys.executable, "-m", "lca", "--selftest"], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "selftest ok" in r.stdout
+
+
+def test_uninstall_removes_archive():
+    iss = (ROOT / "installer" / "LocalCareAssistant.iss").read_text()
+    section = iss.split("[UninstallDelete]")[1].split("\n[")[0]
+    assert "LocalCareAssistant\\archive" in section

@@ -52,6 +52,7 @@ class TaskRun:
         self.work_dir: Path | None = None
         self.record_path: Path | None = None
         self.work_folder_empty = True
+        self.blocked_hosts: list[str] = []  # host names only, set by tasks that open the browser
 
     def __enter__(self) -> "TaskRun":
         self.started = dt.datetime.now()

@@ -1,4 +1,5 @@
 """'Check connection': sign in, walk the route, report structure only."""
+from ..evo.netlock import blocked
 from ..evo.probe import probe
 from ..evo.session import close_session, open_session, wait_for_signin
 from .. import settings
@@ -18,6 +19,7 @@ def run(run) -> dict:
             run.note_read(kind)
         result = probe(ctx)
     finally:
+        run.blocked_hosts = blocked(ctx)
         close_session(ctx)
     run.progress("Done. Copy the result and paste it to Claude.")
     return result
