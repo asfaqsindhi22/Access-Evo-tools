@@ -2,7 +2,8 @@
 import json
 from . import paths
 
-DEFAULTS = {"branch": "All except Preston", "last_tracker": None, "signin_timeout_s": 600}
+DEFAULTS = {"branch": "All except Preston", "last_tracker": None, "signin_timeout_s": 600,
+            "extra_allowed_hosts": []}
 
 
 def _file():

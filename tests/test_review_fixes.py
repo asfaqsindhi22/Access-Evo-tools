@@ -22,20 +22,7 @@ def test_tzdata_is_a_dependency():
     assert any(d.split(">")[0].split("=")[0].strip() == "tzdata" for d in deps)
 
 
-# Important 2: browser profile must not keep page data; uninstall removes it
-def test_clean_profile_keeps_cookies_only(tmp_path):
-    prof = tmp_path / "profile"
-    for rel in ["Default/Cache/data_0", "Default/Code Cache/js/x", "Default/IndexedDB/x/y", "Default/Local Storage/leveldb/1",
-                "Default/Session Storage/1", "Default/Service Worker/x", "Default/History", "Default/Network/Cookies",
-                "Default/Cookies", "Crashpad/reports/x.dmp", "Default/blob_storage/x", "Default/GPUCache/x"]:
-        p = prof / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("x")
-    S.clean_profile(prof)
-    left = sorted(str(p.relative_to(prof)).replace("\\", "/") for p in prof.rglob("*") if p.is_file())
-    assert left == ["Default/Cookies", "Default/Network/Cookies"]
-
-
+# Important 2 (superseded by design §9): profile kept for sign-in; uninstall removes it
 def test_uninstall_removes_browser_profile():
     iss = (ROOT / "installer" / "LocalCareAssistant.iss").read_text()
     section = iss.split("[UninstallDelete]")[1].split("\n[")[0]

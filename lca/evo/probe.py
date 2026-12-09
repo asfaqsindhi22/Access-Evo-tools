@@ -78,6 +78,8 @@ def probe(ctx) -> dict:
         return True
 
     step("care_planning_rest", cp)
+    from .netlock import blocked
+    res["blocked_hosts"] = blocked(ctx)
     try:
         res["pages"] = [_clean_url(p.url) for p in ctx.pages]
     except PlaywrightError:

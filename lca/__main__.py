@@ -46,10 +46,8 @@ def find_running() -> str | None:
 
 def startup_cleanup() -> None:
     """Remove anything a crash or power cut left behind."""
-    from .evo.session import clean_profile, profile_dir
     from .privacy import purge_work_root
     purge_work_root()
-    clean_profile(profile_dir())
 
 
 def main(argv=None) -> int:

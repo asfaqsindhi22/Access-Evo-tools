@@ -125,9 +125,23 @@ def test_downloads_stay_in_work_folder(fake, tmp_path):
         S.close_session(c)
 
 
-def test_close_session_cleans_profile_cache(fake):
+def test_profile_survives_close(fake):
     c = S.open_session(headless=True)
     S.wait_for_signin(c, timeout_s=20)
     S.close_session(c)
-    prof = paths.app_data_dir() / "browser-profile"
-    assert not list(prof.rglob("Cache")) and not list(prof.rglob("Local Storage"))
+    fake.auto_signin = -1  # only a kept profile can still be signed in
+    c2 = S.open_session(headless=True)
+    try:
+        S.wait_for_signin(c2, timeout_s=5)
+    finally:
+        S.close_session(c2)
+
+
+def test_allowed_request_passes_and_blocked_listed_once(fake, ctx):
+    from lca.evo import netlock
+    S.wait_for_signin(ctx, timeout_s=20)
+    page = S.signed_in_page(ctx)
+    page.evaluate("""() => { for (let i = 0; i < 2; i++) { const s = document.createElement('script');
+        s.src = 'http://blocked.invalid/a.js?x=' + i; document.body.appendChild(s); } }""")
+    page.wait_for_timeout(1500)
+    assert netlock.blocked(ctx) == ["blocked.invalid"]

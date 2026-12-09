@@ -2,7 +2,6 @@
 this code never types, reads or stores a password."""
 import datetime as dt
 import os
-import shutil
 import time
 from pathlib import Path
 
@@ -10,6 +9,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 from .. import paths
+from . import netlock
 from . import selectors as sel
 from .care_planning import fetch_all, rows_to_csv
 
@@ -26,39 +26,16 @@ class NavigationError(Exception):
     """A step of the fixed route did not find what it expected (page layout changed)."""
 
 
-# Profile parts that can hold page data. Everything else (mainly cookies, so Ash
-# stays signed in between runs) is kept. Removed after every session.
-PROFILE_DATA = {
-    "Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache",
-    "GrShaderCache", "ShaderCache", "IndexedDB", "Local Storage", "Session Storage",
-    "Service Worker", "blob_storage", "File System", "WebStorage", "Shared Dictionary",
-    "History", "History-journal", "Visited Links", "Top Sites", "Top Sites-journal",
-    "Favicons", "Favicons-journal", "Sessions", "Download Service", "Crashpad",
-}
-
-
 def profile_dir() -> Path:
     return paths.app_data_dir() / "browser-profile"
 
 
-def clean_profile(prof: Path) -> None:
-    if not prof.exists():
-        return
-    for p in sorted(prof.rglob("*"), key=lambda x: len(x.parts)):
-        if p.name in PROFILE_DATA and p.exists():
-            try:
-                shutil.rmtree(p) if p.is_dir() else p.unlink()
-            except OSError:
-                pass  # retried after the next session
-
-
 def open_session(headless: bool = False, downloads_dir: Path | None = None):
-    prof = profile_dir()
-    clean_profile(prof)
+    prof = profile_dir()  # kept between runs so Ash stays signed in (design §9)
     pw = sync_playwright().start()
     kw = dict(headless=headless, accept_downloads=True,
               executable_path=os.environ.get("LCA_CHROMIUM_PATH") or None,
-              no_viewport=not headless, args=["--disk-cache-size=1"])
+              no_viewport=not headless, args=list(netlock.CHROME_ARGS))
     if downloads_dir is not None:
         Path(downloads_dir).mkdir(parents=True, exist_ok=True)
         kw["downloads_path"] = str(downloads_dir)  # Playwright's own copy stays in the work folder
@@ -68,6 +45,7 @@ def open_session(headless: bool = False, downloads_dir: Path | None = None):
         pw.stop()
         raise
     ctx._lca_pw = pw
+    netlock.install(ctx)
     ctx.set_default_timeout(int(os.environ.get("LCA_ACTION_TIMEOUT_MS", "30000")))
     return ctx
 
@@ -77,7 +55,6 @@ def close_session(ctx) -> None:
         ctx.close()
     finally:
         ctx._lca_pw.stop()
-        clean_profile(profile_dir())
 
 
 def still_signed_in(ctx) -> bool:
