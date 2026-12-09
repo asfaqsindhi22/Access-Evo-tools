@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+playwright
+openpyxl
+python-multipart
+
+[dev]
+pytest
+httpx
