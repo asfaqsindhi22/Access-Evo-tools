@@ -1,0 +1,100 @@
+import datetime as dt
+import json
+
+import openpyxl
+import pytest
+
+from lca import paths
+from lca.evo import session as S
+from lca.evo.ems import export_ems
+from lca.evo.probe import probe
+from lca.evo.care_planning import FIELD_MAP
+from lca.evo.session import pull_care_planning
+from lca.privacy import TaskRun
+from tests.fake_evo_server import FakeEvo
+from tests.fixtures.make_fixtures import STANDARD_EMS, TITLE, make_ems
+
+D = dt.date(2026, 12, 8)
+
+
+@pytest.fixture
+def fake(tmp_path, monkeypatch):
+    ems = make_ems(tmp_path / "ems_sample.xlsx", TITLE, STANDARD_EMS)
+    row = {FIELD_MAP["Visit ID"]: 1, FIELD_MAP["Branch"]: "Coventry Branch",
+           FIELD_MAP["Planned Start"]: "2026-12-08T09:00:00.000Z", FIELD_MAP["Planned End"]: "2026-12-08T09:30:00.000Z",
+           FIELD_MAP["Service User"]: "Test, Alpha", FIELD_MAP["Carer"]: "Carer, Bravo", FIELD_MAP["Status"]: "Completed",
+           FIELD_MAP["Check In"]: "", FIELD_MAP["Check Out"]: "", FIELD_MAP["Note"]: "ok", "isDeleted": False}
+    f = FakeEvo(ems, cp_rows=[row], auto_signin=0)
+    monkeypatch.setenv("LCA_EVO_BASE", f.base)
+    monkeypatch.setenv("LCA_CP_BASE", f.base + "/cp.html")
+    monkeypatch.setenv("LCA_POSTBACK_WAIT", "0.6")
+    yield f
+    f.close()
+
+
+@pytest.fixture
+def ctx(fake):
+    c = S.open_session(headless=True)
+    yield c
+    S.close_session(c)
+
+
+def test_signin_waits_until_signed_in(fake, ctx):
+    fake.auto_signin = 3
+    S.wait_for_signin(ctx, timeout_s=20)
+    assert S.signed_in_page(ctx) is not None
+
+
+def test_signin_timeout_cleans_up(fake, ctx):
+    fake.auto_signin = -1
+    with pytest.raises(S.SignInTimeout):
+        with TaskRun("t", "testing") as run:
+            (run.work_dir / "x.csv").write_text("x")
+            S.wait_for_signin(ctx, timeout_s=3)
+    assert list(paths.work_root().iterdir()) == []
+    rec = json.loads(next((paths.app_data_dir() / "run-records").glob("*.json")).read_text())
+    assert rec["error_type"] == "SignInTimeout"
+
+
+def test_signin_never_fills_password(fake, ctx):
+    fake.auto_signin = 1
+    S.wait_for_signin(ctx, timeout_s=20)
+    page = S.signed_in_page(ctx)
+    assert page.locator("input[type=password]").input_value() == ""
+
+
+def test_export_ems_downloads_xlsx(fake, ctx, tmp_path):
+    S.wait_for_signin(ctx, timeout_s=20)
+    dest = tmp_path / "dl"
+    dest.mkdir()
+    p = export_ems(ctx, D, D, "All except Preston", dest)
+    assert p.exists() and p.parent == dest
+    assert openpyxl.load_workbook(p).active["A1"].value == TITLE
+
+
+def test_export_sets_controls_in_order(fake, ctx, tmp_path):
+    S.wait_for_signin(ctx, timeout_s=20)
+    dest = tmp_path / "dl"
+    dest.mkdir()
+    export_ems(ctx, D, D, "Coventry", dest)
+    frame = S.find_ems_frame(ctx)
+    assert frame.evaluate("window.lcaPostbacks()") == ["Type", "Branch", "Area", "By", "Start", "End"]
+
+
+def test_pull_care_planning_writes_csv(fake, ctx, tmp_path):
+    S.wait_for_signin(ctx, timeout_s=20)
+    n = pull_care_planning(ctx, D, D, tmp_path / "notes.csv")
+    assert n == 1 and (tmp_path / "notes.csv").exists()
+
+
+def test_probe_returns_no_values(fake, ctx):
+    S.wait_for_signin(ctx, timeout_s=20)
+    out = json.dumps(probe(ctx))
+    assert "Alpha" not in out and "Bravo" not in out and "fake-token" not in out
+    res = json.loads(out)
+    steps = {s["step"]: s["ok"] for s in res["steps"]}
+    assert steps == {"signed_in": True, "people_planner": True, "ems_frame": True, "ems_controls": True,
+                     "care_planning_rest": True}
+    names = {c["name"] for c in res["ems_controls"]}
+    assert {"ddlType", "ddlBranch", "btnExport"} <= names
+    assert "serviceUserName" in res["cp_keys"] or FIELD_MAP["Service User"] in res["cp_keys"]

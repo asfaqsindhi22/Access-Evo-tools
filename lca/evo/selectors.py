@@ -1,0 +1,47 @@
+"""Every URL, menu label and form control name used to drive Access, in one place.
+
+Taken from Ash's skill notes (access-evo-navigation, visit-time-tracker). Items
+marked GUESS are not in the notes; the "Check connection" probe reports the real
+structure (never values) so they can be corrected here and nowhere else.
+"""
+import os
+
+# Hosts
+def start_url() -> str:
+    return os.environ.get("LCA_EVO_BASE", "https://go.accessacloud.com")
+
+
+def cp_url() -> str:
+    return os.environ.get("LCA_CP_BASE", "https://cloud6.mobizio.com")
+
+
+ALLOWED_HOST_SUFFIXES = (".accessacloud.com", "accessacloud.com", "cloud6.mobizio.com")
+
+# Each EMS control posts back, so wait after setting each one (skill: about 3 seconds).
+def postback_wait() -> float:
+    return float(os.environ.get("LCA_POSTBACK_WAIT", "3"))
+
+
+# Signed in = the app launcher (top left) is visible. GUESS: attribute match.
+LAUNCHER = "[aria-label*='launcher' i]"
+MENU_PRODUCTS = "Products"
+PEOPLE_PLANNER = "People Planner"
+
+# People Planner: Monitoring > Visit (hover) > EMS > Analysis
+EMS_MENU_PATH = ["Monitoring", "Visit", "EMS"]
+EMS_ITEM = "Analysis"
+EMS_FRAME_MARK = "DutyEMSAnalysisExport"
+
+# (label, selector, fixed value or None). Order matters: set one, wait, then the next.
+# GUESS: control names (ASP.NET style, matched by name ending).
+EMS_CONTROLS = [
+    ("Type", "select[name$='ddlType']", "Detail"),
+    ("Branch", "select[name$='ddlBranch']", None),
+    ("Area", "select[name$='ddlArea']", "All"),
+    ("By", "select[name$='ddlBy']", "Customer"),
+    ("Start", "input[name$='txtStartDate']", None),
+    ("End", "input[name$='txtEndDate']", None),
+]
+EMS_EXPORT = "input[name$='btnExport']"
+DATE_FORMAT = "%d/%m/%Y"
+DEFAULT_BRANCH = "All except Preston"  # the form's own default; left untouched

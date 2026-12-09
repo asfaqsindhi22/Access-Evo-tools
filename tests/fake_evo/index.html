@@ -1,0 +1,15 @@
+<!doctype html><html><head><title>Fake Access</title></head><body>
+<div id="signin" style="display:none"><input type="password" name="pw"><button id="fake-signin" onclick="signIn()">Sign in</button></div>
+<div id="home" style="display:none">
+  <button aria-label="App launcher" onclick="document.getElementById('menu').style.display='block'">Apps</button>
+  <div id="menu" style="display:none"><a href="#" onclick="document.getElementById('products').style.display='block';return false">Products</a>
+    <div id="products" style="display:none"><a href="/pp.html" target="_blank">People Planner</a> <a href="/cp.html" target="_blank">Care Planning</a></div></div>
+</div>
+<script>
+function signIn(){ localStorage.setItem('signedin','1'); show(); }
+function show(){ const s = localStorage.getItem('signedin')==='1';
+  document.getElementById('signin').style.display = s?'none':'block';
+  document.getElementById('home').style.display = s?'block':'none'; }
+show();
+const AUTO = {{AUTO}}; if (AUTO >= 0) setTimeout(signIn, AUTO*1000);
+</script></body></html>
