@@ -138,3 +138,33 @@ This replaces the "delete everything" parts of sections 2, 3 and 5.
   - **Chrome's background services are off:** crash reports, update checks, safe browsing, sync, translate and so on.
 - **What uninstalling removes:** the archive, the browser profile and the work folder. Reports in Documents are kept.
 - Unchanged: "Ask Claude" remains the only route out, by copy and paste, and Ash approves every word.
+
+## 10. Change, 9 December 2026: Care Planning first, and the app fills and submits (Ash)
+
+Ash's new order: "skip the reconciliation", "Start with the care planning side, then people planner". The tasks wanted first are the care plan, the risk assessments and the Key Contacts filler and saver, then the Visit Time Tracker and the carer run.
+
+Ash's answers, 9 December 2026:
+
+- **Reading the forms:** "Reader drafts, I check". The app reads the assessment and referral PDFs on the laptop and fills a short intake checklist. Ash corrects it, and everything else is written from the checklist.
+- **Key Contacts:** "Fill and save". This replaces the 8 December "do not fill the Key Contacts Form" rule for the local app only. Each person goes in their own row, using the + button.
+- **Submitting:** "App submits everything". The care plan and the risk assessments are both submitted by the app, and Ash reviews them afterwards. This replaces section 6, "Phase 1 is read-only in Evo", for the Care Planning forms.
+
+### 10.1 Parts
+
+| Part | What it does | AI? |
+|---|---|---|
+| **Form maps** | The component ids of each form (care plan 9175, Key Contacts 9187, and the risk assessments Health 9185, Falls 11086, Medication 9189, Moving and Handling 9190, Pressure Care 18487, Eating and Drinking 9181, Environment 9182, Lone Working 9188, External Activities 9183, Weather 18486), taken from the skills' cheat sheets. "Check connection" confirms them on a blank form, reading field ids and labels only and never saving. | No |
+| **Intake checklist** | One screen per client holding the facts the forms need: capacity, DNACPR, LPA, conditions, allergies, medication, each mobility item, equipment, personal care per visit, continence, nutrition, skin, communication, mental health, social, environment, access, contacts, height and weight, falls. Each item shows where it came from. It is saved on the laptop only. | No |
+| **Reader** | Turns the PDF pages into images and asks a local vision model (through Ollama) to fill the checklist. It also reads the client's Activity Schedule, Details and existing forms from Care Planning, read-only. Ash checks the result. | Local model |
+| **Writer** | Turns the checklist into form answers. It follows the skills' rules as code: library phrases verbatim, first or third person by capacity, the standing answers (Asfaq Sindhi, Care Coordinator, "No" to further action, dates as dd/Mon/yyyy), the templates to leave out (COSHH and any name with 2 or 3), "capacity is not ability" and the People Planner "No" line. The local model writes only what the library cannot, such as the call-by-call daily routine. | Mostly no |
+| **Filler** | Opens the client's case in the app's Access window. It checks what already exists first: it never creates a second care plan, and it adds only the risk assessments that are missing. Then it opens each form by URL, sets the Yes/No parents first, fills the rest by id, checks that no visible required field is empty, submits, and confirms the form appears in the list. Nothing is drawn as a signature: Ash's name goes in as text. | No |
+| **Run report** | Shown in the app, using initials only: what was submitted, what was left out and why, every default chosen with no source, any sources that disagree, and the missing-tasks list (read-only). | No |
+
+### 10.2 Build order (replaces 5.3 from step 3 on)
+
+1. **Form maps, filler and Key Contacts**, tested against a fake Care Planning, with the checklist typed in by hand to start with.
+2. **Risk assessments** from the checklist.
+3. **Care plan** from the checklist, with the phrase library and the medical conditions reference bundled into the app.
+4. **Reader:** Ollama, a local vision model, and PDF to checklist. Ash then only checks the checklist.
+5. **People Planner:** the Visit Time Tracker acceptance run, then the weekly carer direction.
+6. MDT summary, change forms, Ask Claude. Reconciliation is skipped until Ash asks for it.
