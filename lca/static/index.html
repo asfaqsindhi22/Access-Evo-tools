@@ -64,6 +64,8 @@
 
   <section class="card" id="progressCard" hidden>
     <h2>Progress</h2>
+    <p id="signinBox" hidden><button class="primary" id="signinBtn" onclick="confirmSignin()">I've signed in</button>
+      <span class="muted">Click this once you're signed in to Access, if the app hasn't carried on by itself.</span></p>
     <ul id="log"></ul>
   </section>
 
@@ -101,12 +103,18 @@ async function loadSettings() {
 function busy(on) { $('run').disabled = on; }
 function addLog(text, cls) { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; $('log').appendChild(li); }
 
+let currentJob = null;
+async function confirmSignin() {
+  if (!currentJob) return;
+  const r = await api('/api/jobs/' + currentJob + '/signed-in', {method: 'POST'});
+  $('signinBtn').disabled = true; addLog(r.ok ? 'Thanks, carrying on.' : 'That task has already finished.');
+}
 async function poll(jobId, onDone) {
-  let shown = 0;
+  let shown = 0; currentJob = jobId; $('signinBox').hidden = false; $('signinBtn').disabled = false;
   for (;;) {
     const r = await api('/api/jobs/' + jobId); const s = await r.json();
     for (; shown < s.messages.length; shown++) addLog(s.messages[shown]);
-    if (s.state !== 'running') showBlocked(s.blocked_hosts || []);
+    if (s.state !== 'running') { showBlocked(s.blocked_hosts || []); $('signinBox').hidden = true; currentJob = null; }
     if (s.state === 'done') { busy(false); onDone(s.result); return; }
     if (s.state === 'failed') { addLog(s.error, 'err'); busy(false); return; }
     await new Promise(res => setTimeout(res, 1000));

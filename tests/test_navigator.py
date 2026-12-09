@@ -145,3 +145,34 @@ def test_allowed_request_passes_and_blocked_listed_once(fake, ctx):
         s.src = 'http://blocked.invalid/a.js?x=' + i; document.body.appendChild(s); } }""")
     page.wait_for_timeout(1500)
     assert netlock.blocked(ctx) == ["blocked.invalid"]
+
+
+def test_manual_confirm_continues_when_launcher_not_found(fake, ctx):
+    import threading
+    fake.auto_signin = -1          # the app can't see a launcher: like the real Access page today
+    ev = threading.Event()
+    ev.set()                       # Ash clicked "I've signed in"
+    S.wait_for_signin(ctx, timeout_s=10, confirmed=ev)
+
+
+def test_waiting_messages(fake, ctx):
+    fake.auto_signin = -1
+    msgs = []
+    with pytest.raises(S.SignInTimeout):
+        S.wait_for_signin(ctx, timeout_s=3, progress=msgs.append, remind_every_s=1)
+    assert any(m.startswith("Still waiting for you to sign in") for m in msgs)
+
+
+def test_signin_waits_when_start_page_blocked(fake, ctx, monkeypatch):
+    monkeypatch.setenv("LCA_EVO_BASE", "http://blocked.invalid")
+    with pytest.raises(S.SignInTimeout):
+        S.wait_for_signin(ctx, timeout_s=3)
+
+
+def test_all_windows_closed_is_browser_closed():
+    class Ctx:
+        pages = []
+        def new_page(self):
+            raise S.PlaywrightError("Target page, context or browser has been closed")
+    with pytest.raises(S.BrowserClosed):
+        S.wait_for_signin(Ctx(), timeout_s=3)

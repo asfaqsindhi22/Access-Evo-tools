@@ -18,7 +18,8 @@ class UserFacingError(Exception):
 
 FRIENDLY = {
     SignInTimeout: "Sign-in needed: please sign in to Access in the browser window, then run again",
-    BrowserClosed: "The Access window was closed before the run finished. Please run again.",
+    BrowserClosed: ("The Access window was closed before the run finished. Please run again, and leave the "
+                    "Access window open until this page says Done: the app closes it itself."),
 }
 
 _jobs: dict[str, dict] = {}
@@ -71,6 +72,14 @@ def start(fn, task: str, purpose: str, **kwargs) -> str:
 
     threading.Thread(target=worker, daemon=True).start()
     return job_id
+
+
+def confirm_signin(job_id: str) -> bool:
+    job = _jobs.get(job_id)
+    if job is None or job["run"] is None or job["state"] != "running":
+        return False
+    job["run"].signed_in_event.set()
+    return True
 
 
 def status(job_id: str) -> dict | None:

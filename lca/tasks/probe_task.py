@@ -9,10 +9,11 @@ PURPOSE = "Check the route through Access (structure only, no values)"
 
 
 def run(run) -> dict:
-    run.progress("Opening Access. Please sign in in the browser window if asked.")
+    run.progress("Opening Access in a separate window. Sign in there, then leave that window open: this app closes it when it's done. If nothing happens after you sign in, click \"I've signed in\".")
     ctx = open_session(headless=False, downloads_dir=run.work_dir / "downloads")
     try:
-        wait_for_signin(ctx, timeout_s=settings.load_settings()["signin_timeout_s"])
+        wait_for_signin(ctx, timeout_s=settings.load_settings()["signin_timeout_s"],
+                        confirmed=run.signed_in_event, progress=run.progress)
         run.progress("Signed in. Checking each step...")
         # The probe reads today's Care Planning visits to learn the field names (values are discarded).
         for kind in ("client names", "carer names", "visit times", "care notes"):

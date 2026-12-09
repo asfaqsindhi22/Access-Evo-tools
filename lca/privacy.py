@@ -8,6 +8,7 @@
 import datetime as dt
 import json
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -52,7 +53,8 @@ class TaskRun:
         self.work_dir: Path | None = None
         self.record_path: Path | None = None
         self.work_folder_empty = True
-        self.blocked_hosts: list[str] = []  # host names only, set by tasks that open the browser
+        self.blocked_hosts: list[str] = []
+        self.signed_in_event = threading.Event()  # set when Ash clicks "I've signed in"  # host names only, set by tasks that open the browser
 
     def __enter__(self) -> "TaskRun":
         self.started = dt.datetime.now()

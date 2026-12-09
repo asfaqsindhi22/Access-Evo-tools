@@ -59,6 +59,8 @@ def close_session(ctx) -> None:
 
 def still_signed_in(ctx) -> bool:
     """Reload the Access home page and check the launcher is still there."""
+    if getattr(ctx, "_lca_confirmed", False):
+        return True  # can't tell by looking; trust Ash and report the step that failed
     for p in ctx.pages:
         if p.url.startswith(sel.start_url()):
             try:
@@ -86,22 +88,53 @@ def signed_in_page(ctx):
     for p in ctx.pages:
         if _is_signed_in(p):
             return p
+    if getattr(ctx, "_lca_confirmed", False):  # Ash said he is signed in
+        for p in ctx.pages:
+            try:
+                if not p.is_closed() and p.url.startswith(sel.start_url()):
+                    return p
+            except PlaywrightError:
+                pass
+        live = [p for p in ctx.pages if not p.is_closed()]
+        return live[0] if live else None
     return None
 
 
-def wait_for_signin(ctx, timeout_s: int) -> None:
+def _pause(ctx, ms: int) -> None:
+    """Wait on any open tab (sign-in can swap tabs). No tabs left = the window was closed."""
+    live = [p for p in ctx.pages if not p.is_closed()]
+    if not live:
+        raise BrowserClosed()
+    try:
+        live[-1].wait_for_timeout(ms)
+    except PlaywrightError:
+        if not [p for p in ctx.pages if not p.is_closed()]:
+            raise BrowserClosed() from None
+
+
+def wait_for_signin(ctx, timeout_s: int, confirmed=None, progress=None, remind_every_s: int = 30) -> None:
+    """Wait until Access shows it is signed in, or Ash clicks "I've signed in" (confirmed)."""
     try:
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        page.goto(sel.start_url())
-        deadline = time.monotonic() + timeout_s
-        while time.monotonic() < deadline:
-            if signed_in_page(ctx) is not None:
-                return
-            page.wait_for_timeout(1000)
-    except PlaywrightError as e:
-        if "closed" in str(e).lower():
-            raise BrowserClosed() from None
-        raise
+    except PlaywrightError:
+        raise BrowserClosed() from None
+    try:
+        page.goto(sel.start_url(), wait_until="commit")
+    except PlaywrightError:
+        pass  # e.g. a blocked website on the way: keep waiting, the page lists it
+    start = time.monotonic()
+    next_remind = start + remind_every_s
+    while time.monotonic() - start < timeout_s:
+        if confirmed is not None and confirmed.is_set():
+            ctx._lca_confirmed = True
+            return
+        if signed_in_page(ctx) is not None:
+            return
+        if progress and time.monotonic() >= next_remind:
+            progress("Still waiting for you to sign in. Once you're in Access, click \"I've signed in\" "
+                     "on this page, and leave the Access window open.")
+            next_remind = time.monotonic() + remind_every_s
+        _pause(ctx, 1000)
     raise SignInTimeout()
 
 

@@ -46,10 +46,10 @@ def run(run, start: dt.date, end: dt.date, branch: str, ems_bytes: bytes | None 
             run.note_read(kind)
 
     if ems_path is None or notes is None:
-        run.progress("Opening Access. Please sign in in the browser window if asked.")
+        run.progress("Opening Access in a separate window. Sign in there, then leave that window open: this app closes it when it's done. If nothing happens after you sign in, click \"I've signed in\".")
         ctx = open_session(headless=False, downloads_dir=work / "downloads")
         try:
-            wait_for_signin(ctx, timeout_s=st["signin_timeout_s"])
+            wait_for_signin(ctx, timeout_s=st["signin_timeout_s"], confirmed=run.signed_in_event, progress=run.progress)
             run.progress("Signed in.")
             if ems_path is None:
                 run.progress("Downloading the EMS export (this takes a little while)...")

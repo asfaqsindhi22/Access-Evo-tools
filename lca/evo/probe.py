@@ -10,6 +10,10 @@ from . import selectors as sel
 from .care_planning import FETCH_JS, visits_query_url
 from .session import open_care_planning, open_ems_analysis, open_people_planner, signed_in_page
 
+HOME_JS = """() => Array.from(document.querySelectorAll('button,a,[role],[aria-label]')).slice(0, 150).map(e => ({
+  tag: e.tagName.toLowerCase(), id: e.id || '', role: e.getAttribute('role') || '',
+  aria: (e.getAttribute('aria-label') || '').slice(0, 40), cls: (e.getAttribute('class') || '').slice(0, 80)}))"""
+
 CONTROLS_JS = """() => Array.from(document.querySelectorAll('input,select,textarea,button')).map(e => ({
   tag: e.tagName.toLowerCase(), name: e.getAttribute('name') || '', id: e.id || '',
   type: e.getAttribute('type') || '', options: e.tagName === 'SELECT' ? e.options.length : null}))"""
@@ -43,7 +47,16 @@ def probe(ctx) -> dict:
             res["steps"].append({"step": name, "ok": False, "error_type": type(e).__name__})
             return False
 
-    step("signed_in", lambda: signed_in_page(ctx) is not None)
+    def home():
+        page = signed_in_page(ctx)
+        if page is None:
+            return False
+        res["home_url"] = _clean_url(page.url)
+        res["home_controls"] = page.evaluate(HOME_JS)
+        res["launcher_found"] = page.locator(sel.LAUNCHER).count() > 0
+        return True
+
+    step("signed_in", home)
     step("people_planner", lambda: open_people_planner(ctx) is not None)
     frame_box = {}
 

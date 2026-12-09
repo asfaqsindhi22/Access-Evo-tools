@@ -22,7 +22,7 @@ def stub_nav(monkeypatch):
     class Ctx: pass
     monkeypatch.setattr(vtt, "open_session", lambda **k: Ctx())
     monkeypatch.setattr(vtt, "close_session", lambda ctx: None)
-    monkeypatch.setattr(vtt, "wait_for_signin", lambda ctx, timeout_s: None)
+    monkeypatch.setattr(vtt, "wait_for_signin", lambda ctx, timeout_s, **k: None)
 
     def pull(ctx, start, end, dest):
         make_cp_csv(dest, STANDARD_CP)
@@ -83,7 +83,7 @@ def test_second_job_rejected_while_running(client, monkeypatch):
 
 
 def test_failure_message_is_friendly(client, stub_nav, monkeypatch):
-    def boom(ctx, timeout_s):
+    def boom(ctx, timeout_s, **k):
         raise SignInTimeout()
     monkeypatch.setattr(vtt, "wait_for_signin", boom)
     r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x"})
@@ -117,7 +117,7 @@ def test_probe_job_returns_structure(client, monkeypatch):
     class Ctx: pass
     monkeypatch.setattr(probe_task, "open_session", lambda **k: Ctx())
     monkeypatch.setattr(probe_task, "close_session", lambda ctx: None)
-    monkeypatch.setattr(probe_task, "wait_for_signin", lambda ctx, timeout_s: None)
+    monkeypatch.setattr(probe_task, "wait_for_signin", lambda ctx, timeout_s, **k: None)
     monkeypatch.setattr(probe_task, "probe", lambda ctx: {"frames": []})
     r = client.post("/api/probe")
     s = _wait(client, r.json()["job_id"])
@@ -198,3 +198,24 @@ def test_allow_host_persists(client):
 def test_allow_host_rejects_bad_name(client):
     for bad in ["", "http://x.com/a", "a b", "x" * 254, "../etc"]:
         assert client.post("/api/allow-host", json={"host": bad}).status_code == 400
+
+
+def test_signed_in_button_releases_wait(client, stub_nav, monkeypatch):
+    seen = {}
+    def wait(ctx, timeout_s, confirmed=None, progress=None):
+        assert confirmed is not None
+        assert confirmed.wait(10), "button never pressed"
+        seen["ok"] = True
+    monkeypatch.setattr(vtt, "wait_for_signin", wait)
+    r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x", "fresh": "true"})
+    job = r.json()["job_id"]
+    time.sleep(0.5)
+    assert client.post(f"/api/jobs/{job}/signed-in").status_code == 200
+    s = _wait(client, job)
+    assert s["state"] == "done" and seen["ok"]
+
+
+def test_browser_closed_message_says_leave_open():
+    from lca.jobs import friendly
+    from lca.evo.session import BrowserClosed
+    assert "leave the Access window open" in friendly(BrowserClosed())

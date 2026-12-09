@@ -116,6 +116,13 @@ def allow_host(body: AllowHost):
     return {"ok": True, "message": f"Allowed {host}. Run again to use it."}
 
 
+@app.post("/api/jobs/{job_id}/signed-in")
+def signed_in(job_id: str):
+    if not jobs.confirm_signin(job_id):
+        raise HTTPException(404, "That task is no longer running.")
+    return {"ok": True}
+
+
 @app.get("/api/jobs/{job_id}")
 def job(job_id: str):
     s = jobs.status(job_id)
