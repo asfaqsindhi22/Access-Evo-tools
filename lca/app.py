@@ -73,7 +73,7 @@ def _start(fn, task, purpose, **kw):
 
 @app.post("/api/tracker")
 async def tracker(start: str = Form(...), end: str = Form(...), branch: str = Form(...),
-                  ems: UploadFile | None = File(None)):
+                  ems: UploadFile | None = File(None), fresh: str = Form("false")):
     try:
         s, e = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
     except ValueError:
@@ -83,7 +83,8 @@ async def tracker(start: str = Form(...), end: str = Form(...), branch: str = Fo
     data = await ems.read() if ems is not None and ems.filename else None
     # vtt.run is looked up at call time so tests can stub it.
     started = _start(lambda run, **k: vtt.run(run=run, **k), vtt.TASK, vtt.PURPOSE,
-                     start=s, end=e, branch=branch, ems_bytes=data or None)
+                     start=s, end=e, branch=branch, ems_bytes=data or None,
+                     fresh=fresh.lower() in ("1", "true", "on", "yes"))
     settings.save_settings({"branch": branch})
     return started
 

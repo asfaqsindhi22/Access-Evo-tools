@@ -134,3 +134,41 @@ def test_failed_run_still_records_data_read(client, stub_nav, monkeypatch):
     from lca import paths
     rec = json.loads(sorted((paths.app_data_dir() / "run-records").glob("*.json"))[-1].read_text())
     assert {"client names", "carer names", "visit times"} <= set(rec["data_types_read"])
+
+
+def test_second_run_same_dates_uses_saved_files(client, stub_nav, monkeypatch):
+    r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x"})
+    assert _wait(client, r.json()["job_id"])["state"] == "done"
+    def no_access(**k):
+        raise AssertionError("Access should not be opened")
+    monkeypatch.setattr(vtt, "open_session", no_access)
+    r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x"})
+    s = _wait(client, r.json()["job_id"])
+    assert s["state"] == "done", s
+    assert any(m.startswith("Using files saved on ") for m in s["messages"])
+
+
+def test_fresh_forces_download(client, stub_nav, monkeypatch):
+    r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x"})
+    _wait(client, r.json()["job_id"])
+    opened = []
+    class Ctx: pass
+    monkeypatch.setattr(vtt, "open_session", lambda **k: opened.append(1) or Ctx())
+    r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x", "fresh": "true"})
+    assert _wait(client, r.json()["job_id"])["state"] == "done"
+    assert opened == [1]
+
+
+def test_upload_replaces_saved_ems(client, stub_nav, tmp_path):
+    from lca import archive
+    import datetime as dt
+    r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x"})
+    _wait(client, r.json()["job_id"])
+    ems = make_ems(tmp_path / "up.xlsx", "Uploaded 08/12/2026", STANDARD_EMS)
+    with open(ems, "rb") as fh:
+        r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x"},
+                        files={"ems": ("up.xlsx", fh, "application/octet-stream")})
+    assert _wait(client, r.json()["job_id"])["state"] == "done"
+    import openpyxl
+    saved = archive.saved("visit-time-tracker", dt.date(2026, 12, 8), dt.date(2026, 12, 8))
+    assert openpyxl.load_workbook(saved[0]).active["A1"].value == "Uploaded 08/12/2026"

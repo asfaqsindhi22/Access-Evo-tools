@@ -3,9 +3,10 @@ import datetime as dt
 from dataclasses import asdict
 from pathlib import Path
 
-from .. import paths, settings
+from .. import archive, paths, settings
 from ..evo.care_planning import CarePlanningError
 from ..evo.ems import export_ems
+from ..evo.netlock import blocked
 from ..evo.session import close_session, open_session, pull_care_planning, wait_for_signin
 from ..jobs import UserFacingError
 from ..tracker.run import NoVisitsError, run_tracker
@@ -19,40 +20,59 @@ def _dates(start: dt.date, end: dt.date) -> str:
     return f"{start:%d/%m/%Y}" if start == end else f"{start:%d/%m/%Y} to {end:%d/%m/%Y}"
 
 
-def run(run, start: dt.date, end: dt.date, branch: str, ems_bytes: bytes | None = None) -> dict:
+DATA_KINDS = ("client names", "carer names", "visit times", "funder", "care notes")
+
+
+def run(run, start: dt.date, end: dt.date, branch: str, ems_bytes: bytes | None = None,
+        fresh: bool = False) -> dict:
     st = settings.load_settings()
     work: Path = run.work_dir
-    ems_path = None
+    saved = None if fresh else archive.saved(TASK, start, end)
+    ems_path = notes = None
     if ems_bytes:
-        ems_path = work / "EMSAnalysis.xlsx"
+        ems_path = work / archive.EMS_NAME
         ems_path.write_bytes(ems_bytes)
         run.progress("Using the EMS file you provided.")
-        for kind in ("client names", "carer names", "visit times", "funder"):
+        for kind in DATA_KINDS[:4]:
             run.note_read(kind)
-    notes = work / "CarePlanningNotes.csv"
+        if saved:
+            notes = saved[1]
+            run.progress(f"Using Care Planning notes saved on {archive.saved_at(TASK, start, end)}.")
+    elif saved:
+        ems_path, notes = saved
+        run.progress(f"Using files saved on {archive.saved_at(TASK, start, end)}. "
+                     "Tick 'Download fresh from Access' to get the latest.")
+        for kind in DATA_KINDS:
+            run.note_read(kind)
 
-    run.progress("Opening Access. Please sign in in the browser window if asked.")
-    ctx = open_session(headless=False, downloads_dir=work / "downloads")
-    try:
-        wait_for_signin(ctx, timeout_s=st["signin_timeout_s"])
-        run.progress("Signed in.")
-        if ems_path is None:
-            run.progress("Downloading the EMS export (this takes a little while)...")
-            ems_path = export_ems(ctx, start, end, branch, work)
-            for kind in ("client names", "carer names", "visit times", "funder"):
-                run.note_read(kind)
-            run.progress("EMS export downloaded.")
-        run.progress("Reading Care Planning notes...")
-        for kind in ("client names", "carer names", "visit times", "care notes"):
-            run.note_read(kind)  # noted before the pull: a failure part-way may already have read some
+    if ems_path is None or notes is None:
+        run.progress("Opening Access. Please sign in in the browser window if asked.")
+        ctx = open_session(headless=False, downloads_dir=work / "downloads")
         try:
-            n = pull_care_planning(ctx, start, end, notes)
-        except CarePlanningError:
-            raise UserFacingError("Care Planning did not return the visits. Please sign in to Care Planning "
-                                  "in the browser window, then run again.") from None
-        run.progress(f"Care Planning notes: {n} visits.")
-    finally:
-        close_session(ctx)
+            wait_for_signin(ctx, timeout_s=st["signin_timeout_s"])
+            run.progress("Signed in.")
+            if ems_path is None:
+                run.progress("Downloading the EMS export (this takes a little while)...")
+                ems_path = export_ems(ctx, start, end, branch, work)
+                for kind in DATA_KINDS[:4]:
+                    run.note_read(kind)
+                run.progress("EMS export downloaded.")
+            notes = work / archive.NOTES_NAME
+            run.progress("Reading Care Planning notes...")
+            for kind in DATA_KINDS:
+                run.note_read(kind)  # noted before the pull: a failure part-way may already have read some
+            try:
+                n = pull_care_planning(ctx, start, end, notes)
+            except CarePlanningError:
+                raise UserFacingError("Care Planning did not return the visits. Please sign in to Care Planning "
+                                      "in the browser window, then run again.") from None
+            run.progress(f"Care Planning notes: {n} visits.")
+        finally:
+            run.blocked_hosts = blocked(ctx)
+            close_session(ctx)
+    if not saved or ems_bytes or fresh:
+        ems_path, notes = archive.store(TASK, start, end, ems_path, notes)
+        run.note_saved(f"EMS export and Care Planning notes kept in the local archive ({_dates(start, end)})")
 
     prev = st.get("last_tracker")
     prev_path = Path(prev) if prev and Path(prev).exists() else None
