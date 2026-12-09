@@ -6,3 +6,4 @@ build/
 *.xlsx
 !tests/fixtures/*.xlsx
 .superpowers/
+*.egg-info/
