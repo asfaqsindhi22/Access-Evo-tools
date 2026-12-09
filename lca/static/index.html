@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Care Assistant</title>
+<style>
+  :root { --navy:#1F3864; --line:#d9dde3; --muted:#5b6270; --ok:#2e7d32; --bad:#b00020; --bg:#f6f7f9; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 "Segoe UI", Arial, sans-serif; color:#1b1e24; background:var(--bg); }
+  header { background:var(--navy); color:#fff; padding:14px 24px; display:flex; justify-content:space-between; align-items:center; }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  header small { opacity:.8; }
+  main { max-width:860px; margin:24px auto; padding:0 16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:20px; margin-bottom:16px; }
+  h2 { font-size:16px; margin:0 0 12px; color:var(--navy); }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin-bottom:12px; }
+  label { display:flex; flex-direction:column; font-size:13px; color:var(--muted); gap:4px; }
+  input, select { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:6px; }
+  button { font:inherit; padding:8px 14px; border-radius:6px; border:1px solid var(--navy); background:#fff; color:var(--navy); cursor:pointer; }
+  button.primary { background:var(--navy); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  .quick button { padding:5px 10px; font-size:13px; }
+  ul#log { list-style:none; padding:0; margin:0; font-size:14px; }
+  ul#log li { padding:4px 0; border-bottom:1px dashed var(--line); }
+  .err { color:var(--bad); font-weight:600; }
+  .done { color:var(--ok); font-weight:600; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  td { padding:5px 8px; border-bottom:1px solid var(--line); }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; width:90px; }
+  pre { background:var(--bg); padding:10px; border-radius:6px; max-height:260px; overflow:auto; font-size:12px; }
+  .muted { color:var(--muted); font-size:13px; }
+  a.link { color:var(--navy); cursor:pointer; text-decoration:underline; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Local Care Assistant</h1>
+  <small>Everything stays on this computer</small>
+</header>
+<main>
+  <section class="card">
+    <h2>Visit Time Tracker</h2>
+    <div class="row quick">
+      <button type="button" onclick="setYesterday()">Yesterday</button>
+      <button type="button" onclick="setWeekend()">Last weekend</button>
+    </div>
+    <div class="row">
+      <label>From <input type="date" id="start"></label>
+      <label>To <input type="date" id="end"></label>
+      <label>Branch <input type="text" id="branch" size="22"></label>
+    </div>
+    <div class="row">
+      <label>Already have the EMS file? (optional) <input type="file" id="ems" accept=".xlsx"></label>
+    </div>
+    <div class="row">
+      <button class="primary" id="run" onclick="runTracker()">Run</button>
+      <a class="link" onclick="runProbe()">Check connection</a>
+    </div>
+    <p class="muted">A separate browser window opens for Access. Sign in there yourself; this app never sees your password.</p>
+  </section>
+
+  <section class="card" id="progressCard" hidden>
+    <h2>Progress</h2>
+    <ul id="log"></ul>
+  </section>
+
+  <section class="card" id="resultCard" hidden>
+    <h2>Result</h2>
+    <div id="result"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const iso = d => d.toISOString().slice(0, 10);
+function localDate(offsetDays) { const d = new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate() + offsetDays); return d; }
+function setYesterday() { const y = iso(localDate(-1)); $('start').value = y; $('end').value = y; }
+function setWeekend() {
+  const today = localDate(0);
+  const back = today.getDay() === 0 ? 7 : today.getDay();      // most recent Sunday before today
+  const sun = localDate(-back), sat = localDate(-back - 1);
+  $('start').value = iso(sat); $('end').value = iso(sun);
+}
+async function loadSettings() {
+  const r = await fetch('/api/settings'); const s = await r.json();
+  $('branch').value = s.branch; setYesterday();
+}
+function busy(on) { $('run').disabled = on; }
+function addLog(text, cls) { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; $('log').appendChild(li); }
+
+async function poll(jobId, onDone) {
+  let shown = 0;
+  for (;;) {
+    const r = await fetch('/api/jobs/' + jobId); const s = await r.json();
+    for (; shown < s.messages.length; shown++) addLog(s.messages[shown]);
+    if (s.state === 'done') { busy(false); onDone(s.result); return; }
+    if (s.state === 'failed') { addLog(s.error, 'err'); busy(false); return; }
+    await new Promise(res => setTimeout(res, 1000));
+  }
+}
+function startUI() { $('log').innerHTML = ''; $('progressCard').hidden = false; $('resultCard').hidden = true; busy(true); }
+
+async function runTracker() {
+  if (!$('start').value || !$('end').value) { alert('Pick the dates first.'); return; }
+  const fd = new FormData();
+  fd.append('start', $('start').value); fd.append('end', $('end').value); fd.append('branch', $('branch').value);
+  if ($('ems').files[0]) fd.append('ems', $('ems').files[0]);
+  startUI();
+  const r = await fetch('/api/tracker', {method: 'POST', body: fd});
+  if (!r.ok) { const e = await r.json(); addLog(e.detail || 'Could not start.', 'err'); busy(false); return; }
+  poll((await r.json()).job_id, showTracker);
+}
+
+function showTracker(res) {
+  addLog('Finished.', 'done');
+  const rows = [['Dates', res.dates], ['Calls checked', res.calls_checked], ['Below minimum', res.below_minimum],
+                ['Missing logs', res.missing_logs], ['Long calls', res.long_calls], ['Below minimum with no reason', res.no_reason],
+                ['Care Planning notes matched', res.cp_matched]];
+  let html = '<table>' + rows.map(([k, v]) => `<tr><td>${k}</td><td class="n">${v}</td></tr>`).join('') + '</table>';
+  const reasons = Object.entries(res.reasons || {}).sort((a, b) => b[1] - a[1]);
+  if (reasons.length) {
+    html += '<h2 style="margin-top:16px">Reasons for below-minimum calls</h2><table>' +
+            reasons.map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td class="n">${v}</td></tr>`).join('') + '</table>';
+  }
+  html += `<p>Saved as <b>${escapeHtml(res.file_name)}</b></p><button onclick="openFolder()">Open folder</button>`;
+  $('result').innerHTML = html; $('resultCard').hidden = false;
+}
+
+async function runProbe() {
+  startUI();
+  const r = await fetch('/api/probe', {method: 'POST'});
+  if (!r.ok) { const e = await r.json(); addLog(e.detail || 'Could not start.', 'err'); busy(false); return; }
+  poll((await r.json()).job_id, res => {
+    const text = JSON.stringify(res, null, 2);
+    $('result').innerHTML = '<p class="muted">This shows only the layout of the Access pages (no names or notes). ' +
+      'Copy it and paste it to Claude.</p><pre id="probeOut"></pre><button onclick="copyProbe()">Copy</button>';
+    $('probeOut').textContent = text; $('resultCard').hidden = false;
+  });
+}
+function copyProbe() { navigator.clipboard.writeText($('probeOut').textContent); addLog('Copied.', 'done'); }
+async function openFolder() { await fetch('/api/open-output', {method: 'POST'}); }
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+loadSettings();
+</script>
+</body>
+</html>

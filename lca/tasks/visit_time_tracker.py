@@ -1,0 +1,71 @@
+"""Visit Time Tracker: EMS export + Care Planning notes -> Ash's tracker workbook."""
+import datetime as dt
+from dataclasses import asdict
+from pathlib import Path
+
+from .. import paths, settings
+from ..evo.care_planning import CarePlanningError
+from ..evo.ems import export_ems
+from ..evo.session import close_session, open_session, pull_care_planning, wait_for_signin
+from ..jobs import UserFacingError
+from ..tracker.run import NoVisitsError, run_tracker
+
+TASK = "visit-time-tracker"
+PURPOSE = "Build the Visit Time Tracker from the EMS export and Care Planning notes"
+OUT_FOLDER = "Visit Time Tracker"
+
+
+def _dates(start: dt.date, end: dt.date) -> str:
+    return f"{start:%d/%m/%Y}" if start == end else f"{start:%d/%m/%Y} to {end:%d/%m/%Y}"
+
+
+def run(run, start: dt.date, end: dt.date, branch: str, ems_bytes: bytes | None = None) -> dict:
+    st = settings.load_settings()
+    work: Path = run.work_dir
+    ems_path = None
+    if ems_bytes:
+        ems_path = work / "EMSAnalysis.xlsx"
+        ems_path.write_bytes(ems_bytes)
+        run.progress("Using the EMS file you provided.")
+    notes = work / "CarePlanningNotes.csv"
+
+    run.progress("Opening Access. Please sign in in the browser window if asked.")
+    ctx = open_session(headless=False)
+    try:
+        wait_for_signin(ctx, timeout_s=st["signin_timeout_s"])
+        run.progress("Signed in.")
+        if ems_path is None:
+            run.progress("Downloading the EMS export (this takes a little while)...")
+            ems_path = export_ems(ctx, start, end, branch, work)
+            run.progress("EMS export downloaded.")
+        run.progress("Reading Care Planning notes...")
+        try:
+            n = pull_care_planning(ctx, start, end, notes)
+        except CarePlanningError:
+            raise UserFacingError("Care Planning did not return the visits. Please sign in to Care Planning "
+                                  "in the browser window, then run again.") from None
+        run.progress(f"Care Planning notes: {n} visits.")
+    finally:
+        close_session(ctx)
+    for kind in ("client names", "carer names", "visit times", "funder", "care notes"):
+        run.note_read(kind)
+
+    prev = st.get("last_tracker")
+    prev_path = Path(prev) if prev and Path(prev).exists() else None
+    if prev_path:
+        run.progress("Carrying over Settings and Reason Guide from your last tracker.")
+    run.progress("Building the workbook...")
+    try:
+        r = run_tracker(ems_path, notes, paths.output_dir(OUT_FOLDER), prev_path)
+    except NoVisitsError:
+        raise UserFacingError(f"No visits found for {_dates(start, end)} on {branch}") from None
+    settings.save_settings({"last_tracker": str(r.out_path)})
+    run.note_saved(f"{r.out_path.name} in Documents\\Local Care Assistant\\{OUT_FOLDER}")
+    if r.renamed_because_locked:
+        run.progress("The usual file was open in Excel, so this one was saved with (2) in its name.")
+    run.progress("Done.")
+    out = asdict(r)
+    out["out_path"] = str(r.out_path)
+    out["file_name"] = r.out_path.name
+    out["dates"] = _dates(start, end)
+    return out

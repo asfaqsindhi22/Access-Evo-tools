@@ -1,0 +1,124 @@
+import shutil
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from lca import app as appmod, jobs
+from lca.evo.session import SignInTimeout
+from lca.tasks import visit_time_tracker as vtt
+from tests.fixtures.make_fixtures import STANDARD_CP, TITLE, STANDARD_EMS, make_cp_csv, make_ems
+
+SIGNIN_MSG = "Sign-in needed: please sign in to Access in the browser window, then run again"
+
+
+@pytest.fixture
+def client():
+    return TestClient(appmod.app)
+
+
+@pytest.fixture
+def stub_nav(monkeypatch):
+    class Ctx: pass
+    monkeypatch.setattr(vtt, "open_session", lambda headless=False: Ctx())
+    monkeypatch.setattr(vtt, "close_session", lambda ctx: None)
+    monkeypatch.setattr(vtt, "wait_for_signin", lambda ctx, timeout_s: None)
+
+    def pull(ctx, start, end, dest):
+        make_cp_csv(dest, STANDARD_CP)
+        return len(STANDARD_CP)
+    monkeypatch.setattr(vtt, "pull_care_planning", pull)
+
+    def export(ctx, start, end, branch, dest):
+        return make_ems(dest / "EMSAnalysis.xlsx", TITLE, STANDARD_EMS)
+    monkeypatch.setattr(vtt, "export_ems", export)
+
+
+def _wait(client, job_id, timeout=60):
+    t = time.monotonic()
+    while time.monotonic() - t < timeout:
+        s = client.get(f"/api/jobs/{job_id}").json()
+        if s["state"] != "running":
+            return s
+        time.sleep(0.2)
+    raise AssertionError("job did not finish")
+
+
+def test_index_served_no_external_urls(client):
+    r = client.get("/")
+    assert r.status_code == 200 and "<html" in r.text.lower()
+    import re
+    urls = re.findall(r"https?://[^\s\"'<>)]+", r.text)
+    assert all(u.startswith("http://127.0.0.1") for u in urls)
+
+
+def test_tracker_job_with_upload_completes(client, stub_nav, tmp_path):
+    ems = make_ems(tmp_path / "e.xlsx", TITLE, STANDARD_EMS)
+    with open(ems, "rb") as fh:
+        r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "All except Preston"},
+                        files={"ems": ("e.xlsx", fh, "application/octet-stream")})
+    assert r.status_code == 200
+    s = _wait(client, r.json()["job_id"])
+    assert s["state"] == "done", s
+    assert s["result"]["calls_checked"] == 4
+    assert s["result"]["file_name"] == "Visit_Time_Tracker_Report_for_08-12-2026.xlsx"
+    text = " ".join(s["messages"]) + str(s["result"])
+    for name in ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"]:
+        assert name not in text
+
+
+def test_tracker_job_downloads_when_no_upload(client, stub_nav):
+    r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "All except Preston"})
+    s = _wait(client, r.json()["job_id"])
+    assert s["state"] == "done", s
+    assert s["result"]["below_minimum"] == 2
+
+
+def test_second_job_rejected_while_running(client, monkeypatch):
+    monkeypatch.setattr(vtt, "run", lambda run, **k: time.sleep(1.5) or {})
+    r1 = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x"})
+    r2 = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x"})
+    assert r1.status_code == 200 and r2.status_code == 409
+    _wait(client, r1.json()["job_id"])
+
+
+def test_failure_message_is_friendly(client, stub_nav, monkeypatch):
+    def boom(ctx, timeout_s):
+        raise SignInTimeout()
+    monkeypatch.setattr(vtt, "wait_for_signin", boom)
+    r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x"})
+    s = _wait(client, r.json()["job_id"])
+    assert s["state"] == "failed" and s["error"] == SIGNIN_MSG
+
+
+def test_unknown_error_message_hides_text(client, stub_nav, monkeypatch):
+    def boom(ctx, start, end, dest):
+        raise RuntimeError("Test, Alpha broke it")
+    monkeypatch.setattr(vtt, "pull_care_planning", boom)
+    r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x"})
+    s = _wait(client, r.json()["job_id"])
+    assert s["error"] == "Something went wrong (RuntimeError). The work folder has been emptied."
+
+
+def test_no_visits_message(client, stub_nav, monkeypatch, tmp_path):
+    monkeypatch.setattr(vtt, "export_ems", lambda ctx, s, e, b, dest: make_ems(dest / "E.xlsx", TITLE, []))
+    r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "Coventry"})
+    s = _wait(client, r.json()["job_id"])
+    assert s["error"] == "No visits found for 08/12/2026 on Coventry"
+
+
+def test_server_binds_localhost_only():
+    import lca.__main__ as m
+    assert m.HOST == "127.0.0.1"
+
+
+def test_probe_job_returns_structure(client, monkeypatch):
+    from lca.tasks import probe_task
+    class Ctx: pass
+    monkeypatch.setattr(probe_task, "open_session", lambda headless=False: Ctx())
+    monkeypatch.setattr(probe_task, "close_session", lambda ctx: None)
+    monkeypatch.setattr(probe_task, "wait_for_signin", lambda ctx, timeout_s: None)
+    monkeypatch.setattr(probe_task, "probe", lambda ctx: {"frames": []})
+    r = client.post("/api/probe")
+    s = _wait(client, r.json()["job_id"])
+    assert s["state"] == "done" and s["result"] == {"frames": []}

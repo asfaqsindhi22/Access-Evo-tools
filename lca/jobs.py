@@ -1,0 +1,77 @@
+"""Runs one task at a time in the background, inside a TaskRun, and turns any
+failure into a fixed, friendly sentence (never the exception text, which can
+contain names)."""
+import threading
+import uuid
+
+from .evo.session import BrowserClosed, NavigationError, SignInTimeout
+from .privacy import TaskRun
+
+
+class JobBusy(Exception):
+    pass
+
+
+class UserFacingError(Exception):
+    """An error whose message is safe to show: written by our code, no data."""
+
+
+FRIENDLY = {
+    SignInTimeout: "Sign-in needed: please sign in to Access in the browser window, then run again",
+    BrowserClosed: "The Access window was closed before the run finished. Please run again.",
+}
+
+_jobs: dict[str, dict] = {}
+_lock = threading.Lock()
+_running: str | None = None
+
+
+def friendly(exc: BaseException) -> str:
+    if isinstance(exc, UserFacingError):
+        return str(exc)
+    if isinstance(exc, NavigationError):
+        return (f"Couldn't get through Access at step '{exc.args[0] if exc.args else 'unknown'}'. "
+                "The page may have changed: click 'Check connection' and send the result to Claude.")
+    for cls, msg in FRIENDLY.items():
+        if isinstance(exc, cls):
+            return msg
+    return f"Something went wrong ({type(exc).__name__}). The work folder has been emptied."
+
+
+def start(fn, task: str, purpose: str, **kwargs) -> str:
+    global _running
+    with _lock:
+        if _running is not None:
+            raise JobBusy()
+        job_id = uuid.uuid4().hex[:12]
+        job = {"state": "running", "messages": [], "result": None, "error": None, "run": None}
+        _jobs[job_id] = job
+        _running = job_id
+
+    def worker():
+        global _running
+        try:
+            with TaskRun(task, purpose) as run:
+                job["run"] = run
+                job["result"] = fn(run=run, **kwargs)
+            job["state"] = "done"
+        except BaseException as e:  # noqa: BLE001 - every failure must reach the page
+            job["error"] = friendly(e)
+            job["state"] = "failed"
+        finally:
+            if job["run"] is not None:
+                job["messages"] = list(job["run"].messages)
+            with _lock:
+                _running = None
+
+    threading.Thread(target=worker, daemon=True).start()
+    return job_id
+
+
+def status(job_id: str) -> dict | None:
+    job = _jobs.get(job_id)
+    if job is None:
+        return None
+    run = job["run"]
+    msgs = list(run.messages) if (run is not None and job["state"] == "running") else list(job["messages"])
+    return {"state": job["state"], "messages": msgs, "result": job["result"], "error": job["error"]}
