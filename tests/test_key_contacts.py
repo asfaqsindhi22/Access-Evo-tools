@@ -87,3 +87,51 @@ def test_nothing_new_submits_nothing(fake, page):
 def test_validate_problems_use_row_numbers():
     assert validate([Contact("nok", "", "Son"), Contact("pets", "A", "Son"), Contact("nok", "B", "Son")]) == [
         "row 1: name missing", "row 2: unknown section"]
+
+
+def test_late_list_edits_existing_not_replaces(fake, page):
+    """Review finding 2."""
+    original = {"section": "nok", "name": "Alpha Daughter", "type": "Daughter", "emergency": "Yes", "details": "keep"}
+    fake.key_contacts["501"] = [dict(original)]
+    fake.group_delay_ms = 1500
+    r = save_key_contacts(page, "501", [Contact("nok", "Bravo Son", "Son")])
+    assert r.edited_existing and _rows(fake, "nok")[0] == original and len(_rows(fake, "nok")) == 2
+
+
+def test_several_forms_stop(fake, page):
+    """Review finding 5."""
+    from lca.cp.key_contacts import SeveralForms
+    fake.key_contacts["501"] = [{"section": "nok", "name": "A", "type": "Son", "emergency": "No", "details": ""}]
+    fake.extra_forms = 1
+    with pytest.raises(SeveralForms) as e:
+        save_key_contacts(page, "501", [Contact("nok", "Bravo Son", "Son")])
+    assert e.value.count == 2 and fake.submissions == 0
+
+
+def test_save_that_did_not_stick_is_not_saved(fake, page):
+    """Review finding 3: back on the group page but the people aren't on the form."""
+    from lca.cp.formfill import FormNotSaved
+    fake.drop_submit = True
+    with pytest.raises(FormNotSaved):
+        save_key_contacts(page, "501", [Contact("nok", "Bravo Son", "Son")])
+
+
+def test_row_with_type_but_no_name_is_not_reused(fake, page):
+    """Review finding 6."""
+    kept = {"section": "medical", "name": "", "type": "Pharmacist", "emergency": "", "details": "Boots"}
+    fake.key_contacts["501"] = [{"section": "nok", "name": "A", "type": "Son", "emergency": "No", "details": ""}]
+    fake.key_contacts["501"].append(kept)
+    # the fake drops nameless rows on save, so check the page instead: the nameless row must stay untouched
+    from lca.cp import key_contacts as kc
+    seen = {}
+    real = kc.submit
+    def spy(pg, group, **k):
+        seen["types"] = pg.evaluate("() => [...document.querySelectorAll('#Table_8_6_Table select')].map(s => s.options[s.selectedIndex].text)")
+        seen["names"] = pg.evaluate("() => [...document.querySelectorAll('#Table_8_6_Table input[type=text]')].map(i => i.value)")
+        return real(pg, group, **k)
+    kc.submit = spy
+    try:
+        save_key_contacts(page, "501", [Contact("medical", "Dr New", "GP")])
+    finally:
+        kc.submit = real
+    assert seen["types"] == ["Pharmacist", "GP"] and seen["names"] == ["", "Dr New"]

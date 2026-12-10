@@ -9,6 +9,10 @@ class CaseNotFound(Exception):
     pass
 
 
+class GroupPageUnknown(Exception):
+    """The form group page didn't look like the one we know, so we can't tell whether a form exists."""
+
+
 class CaseAmbiguous(Exception):
     def __init__(self, count: int):
         super().__init__(f"{count} cases match")
@@ -19,7 +23,17 @@ _ID = re.compile(r"[?&](?:caseId|id)=(\d+)")
 
 
 def case_id_from_url(text: str) -> str | None:
-    m = _ID.search(text or "")
+    """The case number from a Care Planning case address (pasted by Ash). Other sites' ids are ignored."""
+    from urllib.parse import urlparse
+    t = (text or "").strip()
+    u = urlparse(t)
+    if u.netloc:
+        host = u.netloc.lower().split(":")[0]
+        if not (host == "mobizio.com" or host.endswith(".mobizio.com") or u.netloc == urlparse(cs.origin()).netloc):
+            return None
+    if "case_" not in u.path:
+        return None
+    m = _ID.search("?" + u.query)
     return m.group(1) if m else None
 
 
@@ -64,20 +78,47 @@ def find_case(page, name: str, timeout_s: int = 20) -> str:
         t = _norm(text)
         if t == want or sorted(t.split()) == sorted(words):
             exact.append(cid)
-        elif words and all(w in t.split() or w in t for w in words):
+        elif words and all(w in t.split() for w in words):   # whole words only
             partial.append(cid)
-    for group in (exact, partial):
-        ids = list(dict.fromkeys(group))
-        if len(ids) == 1:
-            return ids[0]
-        if len(ids) > 1:
-            raise CaseAmbiguous(len(ids))
+    ids = list(dict.fromkeys(exact))
+    if len(ids) == 1:
+        return ids[0]
+    if len(ids) > 1:
+        raise CaseAmbiguous(len(ids))
+    # Never pick a client from part of a name: a single partial match may be someone else.
+    partial = list(dict.fromkeys(partial))
+    if len(partial) > 1:
+        raise CaseAmbiguous(len(partial))
     raise CaseNotFound()
 
 
-def submitted_forms(page, case_id: str, group: int) -> list[str]:
-    page.goto(cs.group_url(case_id, group))
-    page.wait_for_load_state()
+GROUP_SETTLE_S = 2.5
+
+
+def _edit_ids(page) -> list[str]:
     hrefs = page.eval_on_selector_all(cs.EDIT_LINK, "els => els.map(e => e.getAttribute('href') || '')")
-    ids = [m.group(1) for h in hrefs if (m := re.search(r"submittedFormId=(\d+)", h))]
-    return list(dict.fromkeys(ids))
+    return list(dict.fromkeys(m.group(1) for h in hrefs if (m := re.search(r"submittedFormId=(\d+)", h))))
+
+
+def submitted_forms(page, case_id: str, group: int, timeout_s: int = 30) -> list[str]:
+    """The saved forms on the group page. Fails closed: if the page isn't recognised, raises
+    GroupPageUnknown rather than answering "none" (which would lead to a new form replacing the old)."""
+    page.goto(cs.group_url(case_id, group))
+    try:
+        page.locator(cs.ADD_FORM_BTN).first.wait_for(state="visible", timeout=timeout_s * 1000)
+    except Exception:
+        raise GroupPageUnknown() from None
+    try:
+        page.wait_for_load_state("networkidle", timeout=10000)
+    except Exception:
+        pass
+    end = time.monotonic() + timeout_s
+    last, since = None, time.monotonic()
+    while time.monotonic() < end:   # the list may be filled in after the page loads
+        ids = _edit_ids(page)
+        if ids != last:
+            last, since = ids, time.monotonic()
+        elif time.monotonic() - since >= GROUP_SETTLE_S:
+            return ids
+        page.wait_for_timeout(300)
+    raise GroupPageUnknown()

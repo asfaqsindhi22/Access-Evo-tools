@@ -14,6 +14,7 @@ class FakeEvo:
         self.ems_file, self.cp_rows, self.auto_signin, self.pp_inline, self.popup = ems_file, cp_rows or [], auto_signin, pp_inline, popup
         self.home_delay, self.cp_direct_ok = home_delay, cp_direct_ok
         self.cases, self.key_contacts, self.submissions, self.reject_submit = cases or [], {}, 0, False
+        self.group_delay_ms, self.group_no_button, self.extra_forms, self.drop_submit = 0, False, 0, False
         outer = self
 
         class H(SimpleHTTPRequestHandler):
@@ -61,7 +62,8 @@ class FakeEvo:
                     if outer.reject_submit:
                         html = fake_cp.form_page(case_id, rows, "/submit_form").replace("<body>", "<body><div class='alert'>Error</div>", 1)
                         return self._send(html.encode(), "text/html; charset=utf-8")
-                    outer.key_contacts[case_id] = rows
+                    if not outer.drop_submit:
+                        outer.key_contacts[case_id] = rows
                     self.send_response(303)
                     self.send_header("Location", f"/case_data_group?caseId={case_id}&serviceDataGroupId=3140")
                     self.end_headers(); return

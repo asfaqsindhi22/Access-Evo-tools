@@ -15,6 +15,7 @@ CASE_PROCESSING = "#casesTable_processing"
 CASE_LINK = "a[href*='case_dashboard?id='], a[href*='caseId=']"
 SUBMIT = "#btnSubmitDynamicForm"
 FORM = "form#formToSubmit"
+ADD_FORM_BTN = "#addNewFormBtn"
 EDIT_LINK = "a[href*='edit_submitted_form?submittedFormId=']"
 # "+" anchors. The table is ADD_ROW[s] + "_Table"; the spinner is ADD_ROW[s] + "_showAddRowRequestImage".
 ADD_ROW = {"nok": "#Table_1_1", "medical": "#Table_8_6", "other": "#Table_20_10"}

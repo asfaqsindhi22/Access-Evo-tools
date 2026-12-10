@@ -66,3 +66,36 @@ def test_submitted_forms(fake, page):
     fake.key_contacts["501"] = [{"section": "nok", "name": "x", "type": "", "emergency": "", "details": ""}]
     assert submitted_forms(page, "501", 3140) == ["70501"]
     assert submitted_forms(page, "502", 3140) == []
+
+
+def test_part_of_a_name_never_picks_a_client(fake, page):
+    """Review finding 1: 'Ann Smith' must not resolve to 'Joanne Smithers'."""
+    fake.cases = [{"id": "601", "name": "Joanne Smithers"}]
+    with pytest.raises(CaseNotFound):
+        find_case(page, "Ann Smith", timeout_s=5)
+    fake.cases = [{"id": "601", "name": "Alpha Smith"}]
+    with pytest.raises(CaseNotFound):
+        find_case(page, "Alpha", timeout_s=5)   # one partial match still isn't the client
+
+
+def test_pasted_address_must_be_care_planning():
+    """Review finding 4."""
+    assert case_id_from_url("https://servicea023-appgrp33.peopleplanner.biz/x.aspx?id=1234") is None
+    assert case_id_from_url("https://go.accessacloud.com/thing?id=1234") is None
+    assert case_id_from_url("https://cloud6.mobizio.com/eoutcomeservice/branch?serviceId=340&id=9") is None
+    assert case_id_from_url("https://cloud6.mobizio.com/case_data_group?caseId=55&serviceDataGroupId=3140") == "55"
+
+
+def test_group_page_list_that_loads_late_is_still_seen(fake, page):
+    """Review finding 2."""
+    fake.key_contacts["501"] = [{"section": "nok", "name": "x", "type": "", "emergency": "", "details": ""}]
+    fake.group_delay_ms = 1500
+    assert submitted_forms(page, "501", 3140) == ["70501"]
+
+
+def test_group_page_not_recognised_stops(fake, page):
+    """Review finding 2: no Add button = not the Key Contacts page we know; never fall through to a new form."""
+    from lca.cp.case import GroupPageUnknown
+    fake.group_no_button = True
+    with pytest.raises(GroupPageUnknown):
+        submitted_forms(page, "502", 3140, timeout_s=3)

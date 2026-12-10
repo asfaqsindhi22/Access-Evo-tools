@@ -193,6 +193,12 @@ def probe(ctx) -> dict:
 
     def cp_form():
         page = cp_box["page"]
+        from lca.cp.case import GroupPageUnknown, submitted_forms
+        try:   # the group page: can the app tell whether a form exists? (counts only)
+            res["cp_key_contacts_group"] = {"recognised": True,
+                                            "edit_links": len(submitted_forms(page, cp_box["case"], cs.GROUP_KEY_CONTACTS))}
+        except GroupPageUnknown:
+            res["cp_key_contacts_group"] = {"recognised": False, "edit_links": None}
         page.goto(cs.new_form_url(cp_box["case"], cs.GROUP_KEY_CONTACTS, cs.FORM_KEY_CONTACTS))
         try:
             page.locator(cs.SUBMIT).first.wait_for(state="visible", timeout=30000)

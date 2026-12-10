@@ -15,6 +15,10 @@
   #kcTable { width:100%; table-layout:fixed; } #kcTable th:nth-child(1){width:118px} #kcTable th:nth-child(3){width:130px}
   #kcTable th:nth-child(4){width:80px} #kcTable th:nth-child(6){width:84px}
   #kcTable input[type=text], #kcTable textarea, #kcTable select { width:100%; box-sizing:border-box; }
+  .spinner { display:inline-block; width:16px; height:16px; border:3px solid var(--line); border-top-color:#1f3a68;
+             border-radius:50%; animation:spin .8s linear infinite; vertical-align:-2px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #working { font-size:14px; font-weight:normal; color:#555; margin-left:10px; }
   .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:20px; margin-bottom:16px; }
   h2 { font-size:16px; margin:0 0 12px; color:var(--navy); }
   .row { display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin-bottom:12px; }
@@ -90,7 +94,7 @@
   </section>
 
   <section class="card" id="progressCard" hidden>
-    <h2>Progress</h2>
+    <h2>Progress <span id="working" hidden><span class="spinner"></span> <span id="workingText">Working…</span></span></h2>
     <p id="signinBox" hidden><button class="primary" id="signinBtn" onclick="confirmSignin()">I've signed in</button>
       <span class="muted">Click this once you're signed in to Access, if the app hasn't carried on by itself.</span></p>
     <ul id="log"></ul>
@@ -144,7 +148,17 @@ async function loadSettings() {
   const r = await api('/api/settings'); const s = await r.json();
   if ([...$('branch').options].some(o => o.text === s.branch)) $('branch').value = s.branch; $('ppUrl').value = s.people_planner_url || ''; setYesterday();
 }
-function busy(on) { $('run').disabled = on; if ($('kcRun')) $('kcRun').disabled = on; }
+let workTimer = null;
+function busy(on) {
+  $('run').disabled = on; if ($('kcRun')) $('kcRun').disabled = on;
+  $('working').hidden = !on; clearInterval(workTimer);
+  if (on) {
+    const t0 = Date.now();
+    const tick = () => { const s = Math.floor((Date.now() - t0) / 1000);
+      $('workingText').textContent = 'Working… ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+    tick(); workTimer = setInterval(tick, 1000);
+  }
+}
 function addLog(text, cls) { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; $('log').appendChild(li); }
 
 let currentJob = null;

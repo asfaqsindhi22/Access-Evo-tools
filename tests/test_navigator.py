@@ -311,6 +311,7 @@ def test_probe_reports_cp_structure(fake, ctx):
     assert all(kc["type_options_match"].values())
     assert {"tag": "a", "id": "Table_1_1"}.items() <= next(c for c in kc["add_row_candidates"]["nok"] if c["tag"] == "a").items()
     assert fake.submissions == 0
+    assert res["cp_key_contacts_group"] == {"recognised": True, "edit_links": 0}
     assert "Casename" not in out and "5501" not in out and "5502" not in out
 
 

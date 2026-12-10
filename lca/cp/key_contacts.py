@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from lca.cp import selectors as cs
 from lca.cp.case import submitted_forms
-from lca.cp.formfill import FormProblems, field_ids, set_fields, submit
+from lca.cp.formfill import FormNotSaved, FormProblems, field_ids, set_fields, submit
 
 SECTIONS = ("nok", "medical", "other")
 TYPES: dict[str, list[str]] = {
@@ -23,6 +23,12 @@ FIRST_ROW: dict[str, list[str]] = {
     "other": ["21_11", "22_12", "28_13"],
 }
 ADD_ROW_WAIT_S = 20
+
+
+class SeveralForms(Exception):
+    def __init__(self, count: int):
+        super().__init__(f"{count} Key Contacts forms")
+        self.count = count
 
 
 @dataclass
@@ -88,6 +94,20 @@ def _value(page, cid: str) -> str:
         " return e ? e.value : ''; }", cid)
 
 
+def _is_blank(page, row: list[str]) -> bool:
+    """A row is free only if nothing at all is in it (an unset Emergency default doesn't count)."""
+    return page.evaluate("""ids => ids.every((cid, i) => {
+        const e = document.getElementById('textarea_form_component_' + cid) || document.getElementById('form_component_' + cid);
+        if (!e) return true;
+        if (e.tagName === 'SELECT') return i === 2 && ids.length === 4 ? true
+            : (e.value === '' || (e.options[e.selectedIndex] || {}).text === 'Select');
+        return !e.value.trim(); })""", row)
+
+
+def _names_on_form(page) -> dict[str, set[str]]:
+    return {s: {_norm(_value(page, r[0])) for r in _rows(page, s)} - {""} for s in SECTIONS}
+
+
 def _add_row(page, section: str) -> list[str]:
     before = len(_rows(page, section))
     anchor = cs.ADD_ROW[section]
@@ -124,10 +144,13 @@ def save_key_contacts(page, case_id: str, contacts: list[Contact]) -> SaveResult
     if problems:
         raise FormProblems(problems)
     existing = submitted_forms(page, case_id, cs.GROUP_KEY_CONTACTS)
+    if len(existing) > 1:
+        raise SeveralForms(len(existing))
     page.goto(cs.edit_url(existing[0]) if existing else cs.new_form_url(case_id, cs.GROUP_KEY_CONTACTS, cs.FORM_KEY_CONTACTS))
     page.locator(cs.SUBMIT).first.wait_for(state="visible", timeout=30000)
 
     added = already = 0
+    new_names: dict[str, set[str]] = {s: set() for s in SECTIONS}
     for section in SECTIONS:
         todo = [c for c in contacts if c.section == section]
         if not todo:
@@ -136,7 +159,7 @@ def save_key_contacts(page, case_id: str, contacts: list[Contact]) -> SaveResult
         if not rows:
             raise FormProblems([f"{section}: table not found"])
         names = {_norm(_value(page, r[0])) for r in rows} - {""}
-        free = [r for r in rows if not _norm(_value(page, r[0]))]
+        free = [r for r in rows if _is_blank(page, r)]
         for c in todo:
             if _norm(c.name) in names:
                 already += 1
@@ -144,7 +167,24 @@ def save_key_contacts(page, case_id: str, contacts: list[Contact]) -> SaveResult
             row = free.pop(0) if free else _add_row(page, section)
             _fill_row(page, section, row, c)
             names.add(_norm(c.name))
+            new_names[section].add(_norm(c.name))
             added += 1
     if added:
         submit(page, cs.GROUP_KEY_CONTACTS)
+        _confirm_saved(page, case_id, new_names)
     return SaveResult(added=added, already_there=already, edited_existing=bool(existing))
+
+
+def _confirm_saved(page, case_id: str, new_names: dict[str, set[str]]) -> None:
+    """Back on the list is not enough: reopen the one saved form and check every added person is on it."""
+    try:
+        ids = submitted_forms(page, case_id, cs.GROUP_KEY_CONTACTS)
+    except Exception:
+        raise FormNotSaved("could not check the saved form") from None
+    if len(ids) != 1:
+        raise FormNotSaved("saved form not found")
+    page.goto(cs.edit_url(ids[0]))
+    page.locator(cs.SUBMIT).first.wait_for(state="visible", timeout=30000)
+    on_form = _names_on_form(page)
+    if any(not want <= on_form[s] for s, want in new_names.items()):
+        raise FormNotSaved("added people not on the saved form")

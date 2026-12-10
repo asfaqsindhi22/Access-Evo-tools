@@ -1,9 +1,9 @@
 """Key Contacts: find the client in Care Planning, then fill and save their Key Contacts Form."""
 from .. import settings
-from ..cp.case import CaseAmbiguous, case_id_from_url, find_case
+from ..cp.case import CaseAmbiguous, GroupPageUnknown, case_id_from_url, find_case
 from ..cp.checklist import initials
 from ..cp.formfill import FormProblems
-from ..cp.key_contacts import Contact, save_key_contacts
+from ..cp.key_contacts import Contact, SeveralForms, save_key_contacts
 from ..evo.netlock import blocked
 from ..evo.session import close_session, open_care_planning, open_session, wait_for_signin
 from ..jobs import UserFacingError
@@ -46,6 +46,13 @@ def run(run, client: str, case_url: str, contacts: list[dict]) -> dict:
         run.note_read("contacts")
         try:
             res = save_key_contacts(page, case_id, people)
+        except SeveralForms as e:
+            raise UserFacingError(f"This client has {e.count} Key Contacts forms in Care Planning, so nothing was "
+                                  "saved: the app can't tell which one is current. Please check them in Care Planning.") from None
+        except GroupPageUnknown:
+            raise UserFacingError("Care Planning's Key Contacts page didn't look as expected, so the app couldn't tell "
+                                  "whether the client already has a form. Nothing was saved. Please run Check "
+                                  "connection and send the result to Claude.") from None
         except FormProblems as e:
             raise UserFacingError("Care Planning's Key Contacts form did not match what the app expects, so nothing "
                                   f"was saved ({'; '.join(e.problems)}). Please run Check connection and send the "

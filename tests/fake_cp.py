@@ -95,11 +95,15 @@ for (const [s, a] of Object.entries(ANCH)) {{
 </script></body></html>"""
 
 
-def group_page(case_id, has_form):
-    link = f'<a href="/edit_submitted_form?submittedFormId=70{case_id}">Edit</a>' if has_form else ""
-    return (f'<!doctype html><html><body><h1>Key Contacts</h1>{link}'
-            f'<button id="addNewFormBtn" onclick="location.href=\'/new_case_form?caseId={case_id}&serviceDataGroupId=3140&formId=9187\'">'
-            f'Add Key Contacts Form</button></body></html>')
+def group_page(case_id, has_form, delay_ms=0, button=True, extra_forms=0):
+    links = "".join(f'<a href="/edit_submitted_form?submittedFormId={70 + i}{case_id}">Edit</a>'
+                    for i in range(1 + extra_forms)) if has_form else ""
+    btn = (f'<button id="addNewFormBtn" onclick="location.href=\'/new_case_form?caseId={case_id}&serviceDataGroupId=3140&formId=9187\'">'
+           f'Add Key Contacts Form</button>') if button else ""
+    if delay_ms:  # the list arrives later, like a DataTables/AJAX list
+        return (f'<!doctype html><html><body><h1>Key Contacts</h1><div id="lst"></div>{btn}<script>'
+                f'setTimeout(() => document.getElementById("lst").innerHTML = {json.dumps(links)}, {delay_ms});</script></body></html>')
+    return f'<!doctype html><html><body><h1>Key Contacts</h1>{links}{btn}</body></html>'
 
 
 def cases_page(cases):
@@ -146,7 +150,8 @@ def route_get(fake, path):
     if u.path == "/eoutcomeservice/branch" and q.get("serviceId") == "340":
         return cases_page(fake.cases)
     if u.path == "/case_data_group":
-        return group_page(q["caseId"], q["caseId"] in fake.key_contacts)
+        return group_page(q["caseId"], q["caseId"] in fake.key_contacts, fake.group_delay_ms,
+                          not fake.group_no_button, fake.extra_forms)
     if u.path == "/new_case_form":
         return form_page(q["caseId"], [], "/submit_form")
     if u.path == "/edit_submitted_form":
