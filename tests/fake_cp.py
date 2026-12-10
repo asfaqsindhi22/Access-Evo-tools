@@ -130,7 +130,7 @@ def parse_submit(body: bytes):
         cols = SECTIONS[section][1]
         row = {"section": section, "name": "", "type": "", "emergency": "", "details": ""}
         for (field, _, kind), cid in zip(cols, ids.split(",")):
-            v = q.get(f"form_component_{cid}", [""])[0]
+            v = q.get(f"form_component_{cid}", [""])[0].replace("\r\n", "\n")
             if kind == "select" and v != "":
                 v = OPTIONS[(section, field)][int(v)]
             row[field] = v
