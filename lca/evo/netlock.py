@@ -8,7 +8,8 @@ from urllib.parse import urlparse
 from .. import settings
 
 DEFAULT_SUFFIXES = {
-    "accessacloud.com", "mobizio.com",  # Access Evo, People Planner, Care Planning
+    "accessacloud.com", "mobizio.com",  # Access Evo, Care Planning
+    "peopleplanner.biz",                # People Planner's own site (probe 10/12/2026)
 }
 DEFAULT_EXACT = {
     "cloud6.mobizio.com", "127.0.0.1", "localhost",

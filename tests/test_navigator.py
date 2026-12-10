@@ -28,6 +28,7 @@ def fake(tmp_path, monkeypatch):
     f = FakeEvo(ems, cp_rows=[row], auto_signin=0)
     monkeypatch.setenv("LCA_EVO_BASE", f.base)
     monkeypatch.setenv("LCA_CP_BASE", f.base + "/cp.html")
+    monkeypatch.setenv("LCA_PP_MARK", "/pp.html")   # stands in for peopleplanner.biz
     monkeypatch.setenv("LCA_POSTBACK_WAIT", "0.6")
     yield f
     f.close()
@@ -267,3 +268,31 @@ def test_signed_out_page_is_still_detected(fake, ctx):
     fake.auto_signin = -1
     S.signed_in_page(ctx).evaluate("localStorage.removeItem('signedin')")
     assert S.still_signed_in(ctx) is False
+
+
+def test_people_planner_waits_through_its_sign_in_page(fake, ctx, tmp_path):
+    """Real People Planner goes through identity.accessacloud.com before landing on peopleplanner.biz
+    (probe 10/12/2026): wait for the real page, and never save the sign-in page as its address."""
+    from lca import settings
+    S.wait_for_signin(ctx, timeout_s=20)
+    pp = S.open_people_planner(ctx)
+    assert pp.url.endswith("/pp.html")
+    assert settings.load_settings()["people_planner_url"] == fake.base + "/pp.html"
+
+
+def test_care_planning_opens_from_menu_when_its_address_asks_to_sign_in(fake, ctx, tmp_path, monkeypatch):
+    """Ash had to open Care Planning from the Access Button himself (10/12/2026): its own address
+    stops at a sign-in page, the menu signs it in through Access."""
+    monkeypatch.setattr(sel, "CP_DIRECT_GRACE_S", 3)
+    fake.cp_direct_ok = False
+    S.wait_for_signin(ctx, timeout_s=20)
+    page = S.open_care_planning(ctx, timeout_s=40)
+    assert page.evaluate("() => localStorage.getItem('key')") == "fake-token"
+    n = pull_care_planning(ctx, D, D, tmp_path / "cp.csv")
+    assert n == 1
+
+
+def test_people_planner_site_is_allowed_through_the_lock():
+    from lca.evo.netlock import is_allowed
+    assert is_allowed("servicea1-appgrp33.peopleplanner.biz")
+    assert not is_allowed("peopleplanner.biz.evil.example")

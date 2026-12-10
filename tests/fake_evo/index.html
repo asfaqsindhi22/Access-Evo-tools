@@ -23,9 +23,11 @@ const PP_INLINE = {{PP_INLINE}};
 function openMenu(){ document.getElementById('menu').style.display='block'; }
 function openProduct(name){
   document.getElementById('menu').style.display='none';
-  if (name === 'cp') { window.open('/cp.html', '_blank'); return; }
-  if (PP_INLINE) { const w = document.getElementById('workspace'); w.style.display = 'block'; w.src = '/pp.html'; }
-  else window.open('/pp.html', '_blank');
+  if (name === 'cp') { window.open('/cp.html?sso=1', '_blank'); return; }
+  // People Planner signs in through an identity page first, then lands on its own site
+  const hop = '/sso-hop.html?next=/pp.html';
+  if (PP_INLINE) { const w = document.getElementById('workspace'); w.style.display = 'block'; w.src = hop; }
+  else window.open(hop, '_blank');
 }
 function hidePopup(){ document.getElementById('myevo').style.display='none'; }
 const POPUP = {{POPUP}};

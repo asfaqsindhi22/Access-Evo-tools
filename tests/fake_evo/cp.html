@@ -1,2 +1,9 @@
 <!doctype html><html><head><title>Care Planning</title></head><body><p>Cases</p>
-<script>localStorage.setItem('key','fake-token');</script></body></html>
+<script>
+// Like the real Care Planning (10/12/2026): opened from its own address it stops at its sign-in page,
+// opened from the Access Button menu it signs in through Access.
+const DIRECT_OK = {{CP_DIRECT_OK}};
+if (location.search.includes('sso=1')) localStorage.setItem('cpsso', '1');
+if (DIRECT_OK || localStorage.getItem('cpsso') === '1') localStorage.setItem('key', 'fake-token');
+else location.href = '/auth/realms/cloud6/protocol/openid-connect/auth';
+</script></body></html>

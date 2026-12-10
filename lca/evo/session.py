@@ -283,6 +283,17 @@ def _choose_from_menu(page, label: str, then_click: bool = True, before_click=No
                 raise
 
 
+def _on_pp_site(url: str) -> bool:
+    """On People Planner's own site. Only the site and path count: a sign-in page carries People
+    Planner's address after '?' (where to go back to) and must not count as arrived."""
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(url)
+    except ValueError:
+        return False
+    return sel.pp_mark() in f"{u.netloc}{u.path}"
+
+
 def _address_to_save(url: str) -> str | None:
     """People Planner's address without the part after ? or # (which can hold sign-in tokens),
     and only if it is an Access address the app may open."""
@@ -304,6 +315,9 @@ def _open_pp_directly(ctx, url: str):
     try:
         page = ctx.new_page()
         page.goto(url, wait_until="domcontentloaded")
+        deadline = time.monotonic() + sel.PP_DIRECT_READY_MS / 1000
+        while not _on_pp_site(page.url) and time.monotonic() < deadline:
+            page.wait_for_timeout(300)  # its sign-in hop
         # People Planner is there when its top menu shows (the first EMS menu label).
         page.get_by_text(sel.EMS_MENU_PATH[0], exact=True).first.wait_for(
             state="visible", timeout=sel.PP_DIRECT_READY_MS)
@@ -348,28 +362,30 @@ def open_people_planner(ctx):
         _choose_from_menu(home, sel.PEOPLE_PLANNER, then_click=True, before_click=snapshot)
         pages_before, frames_before = before["pages"], before["frames"]
         step = "people_planner:open"
+        # People Planner opens in a new tab or inside the workspace iframe, and first goes through a
+        # sign-in page: wait until it has landed on its own site (sel.pp_mark()).
         deadline = time.monotonic() + sel.PP_OPEN_TIMEOUT_S
         pp = None
         while pp is None and time.monotonic() < deadline:
-            new_pages = [p for p in ctx.pages if p not in pages_before and not p.is_closed()]
-            if new_pages:
-                pp = new_pages[-1]
-                pp.wait_for_load_state()
-                break
-            # a new iframe, or the workspace iframe that already existed moving to People Planner
-            new_frames = [f for f in home.frames if f is not home.main_frame
-                          and f.url not in ("", "about:blank") and frames_before.get(f) != f.url
-                          and not any(m in f.url for m in sel.NOT_PRODUCT_FRAMES)]
-            if new_frames:
-                pp = new_frames[-1]
-                pp.wait_for_load_state()
-                break
-            home.wait_for_timeout(500)
+            candidates = [p for p in ctx.pages if p not in pages_before and not p.is_closed()]
+            candidates += [f for f in home.frames if f is not home.main_frame
+                           and f.url not in ("", "about:blank") and frames_before.get(f) != f.url
+                           and not any(m in f.url for m in ("button-app.", "sessioniframe", "checksession"))]
+            for c in candidates:
+                try:
+                    if _on_pp_site(c.url):
+                        c.wait_for_load_state()
+                        pp = c
+                        break
+                except PlaywrightError:
+                    continue
+            if pp is None:
+                home.wait_for_timeout(500)
         if pp is None:
-            raise NavigationError(step)
+            raise nav_failure(ctx, step)  # signed out on the way, or the page changed
     except PlaywrightError:
         raise nav_failure(ctx, step) from None
-    learned = _address_to_save(pp.url)
+    learned = _address_to_save(pp.url) if _on_pp_site(pp.url) else None
     if learned and learned != saved:
         settings.save_settings({"people_planner_url": learned})
     ctx._lca_pp = pp
@@ -406,44 +422,88 @@ def open_ems_analysis(ctx):
     raise nav_failure(ctx, "ems_frame")
 
 
-def _cp_page(ctx):
+def _cp_targets(ctx):
+    """Care Planning pages, and Care Planning frames inside the Access page."""
+    out = []
     for p in ctx.pages:
         try:
-            if not p.is_closed() and p.url.startswith(sel.cp_url()):
-                return p
+            if p.is_closed():
+                continue
+            if p.url.startswith(sel.cp_url()):
+                out.append(p)
+            out += [f for f in p.frames if f is not p.main_frame and f.url.startswith(sel.cp_url())]
+        except PlaywrightError:
+            pass
+    return out
+
+
+def _cp_page(ctx):
+    t = _cp_targets(ctx)
+    return t[0] if t else None
+
+
+def _cp_ready(ctx):
+    """A Care Planning page or frame that is signed in (it holds its key), else None."""
+    for t in _cp_targets(ctx):
+        try:
+            if t.evaluate("() => !!localStorage.getItem('key')"):
+                return t
         except PlaywrightError:
             pass
     return None
 
 
+def _open_cp_from_menu(ctx) -> bool:
+    """Access Button > Care Planning, as Ash does by hand: this signs Care Planning in through Access."""
+    home = signed_in_page(ctx)
+    if home is None:
+        return False
+    try:
+        _choose_from_menu(home, sel.CARE_PLANNING, then_click=True)
+        home.wait_for_timeout(500)
+        home.bring_to_front()
+        return True
+    except PlaywrightError:
+        return False
+
+
 def prefetch_care_planning(ctx) -> None:
-    """Start Care Planning loading in its own tab straight after sign-in, without waiting:
-    it signs itself in while People Planner and EMS are worked on, so it is ready later."""
+    """Start Care Planning straight after sign-in, without waiting for it: opened from the Access
+    Button menu it signs in through Access while People Planner and EMS are worked on."""
     if _cp_page(ctx) is not None:
         return
-    try:
-        home = signed_in_page(ctx)
-        page = ctx.new_page()
-        page.goto(sel.cp_url(), wait_until="commit")
-        if home is not None:
-            home.bring_to_front()
-    except PlaywrightError:
-        pass  # open_care_planning tries again when it is needed
+    _open_cp_from_menu(ctx)  # open_care_planning tries again (address, then menu) if this fails
 
 
 def open_care_planning(ctx, timeout_s: int = 120):
-    page = _cp_page(ctx)
-    if page is None:
-        page = ctx.new_page()
-        page.goto(sel.cp_url(), wait_until="commit")
     deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
+    ready = _cp_ready(ctx)
+    if ready is not None:
+        return ready
+    if _cp_page(ctx) is None:
         try:
-            if page.evaluate("() => !!localStorage.getItem('key')"):
-                return page
+            page = ctx.new_page()
+            page.goto(sel.cp_url(), wait_until="commit")
         except PlaywrightError:
             pass
-        page.wait_for_timeout(300)
+    used_menu = False
+    grace_end = time.monotonic() + sel.CP_DIRECT_GRACE_S
+    while time.monotonic() < deadline:
+        ready = _cp_ready(ctx)
+        if ready is not None:
+            return ready
+        if not used_menu and time.monotonic() >= grace_end:
+            # its own address stopped at a sign-in page: open it from the menu instead
+            used_menu = True
+            for p in list(ctx.pages):
+                try:
+                    if not p.is_closed() and not p.url.startswith(sel.start_url()) and \
+                            ("auth" in p.url or p.url.startswith(sel.cp_url())):
+                        p.close()
+                except PlaywrightError:
+                    pass
+            _open_cp_from_menu(ctx)
+        _pause(ctx, 300)
     raise SignInTimeout()
 
 

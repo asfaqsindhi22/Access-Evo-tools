@@ -26,7 +26,7 @@ def postback_wait() -> float:
 LAUNCHER = "button.access-button-header, button[aria-label='Access Button']"
 MENU_PRODUCTS = "Products"          # GUESS: clicked only if present
 PEOPLE_PLANNER = "People Planner"   # GUESS: menu item text
-PP_OPEN_TIMEOUT_S = 30
+PP_OPEN_TIMEOUT_S = 60             # includes People Planner's own sign-in hop through identity.accessacloud.com
 PP_DIRECT_READY_MS = 20000         # saved address: People Planner's menu must show within 20 s
 MENU_CLICK_TIMEOUT_MS = 10000       # a wrong guess fails in 10 s, not the 30 s default
 MENU_STEP_MS = 2000                 # each menu step is short, so a pop-up costs ~2 s, not a full timeout
@@ -59,3 +59,12 @@ DEFAULT_BRANCH = "All except Preston"  # the form's own default; left untouched
 POPUP_DIALOG = "[role=dialog], [aria-modal=true], .modal.show, .cdk-overlay-pane"
 POPUP_DISMISS_TEXTS = ["Skip for now", "Not now", "Maybe later", "No thanks", "Skip", "Dismiss", "Got it", "Close"]
 POPUP_CLOSE_CSS = "[aria-label='Close' i], [aria-label='Dismiss' i], button.close, button.btn-close"
+
+
+def pp_mark() -> str:
+    """Text in People Planner's own address, once it has finished signing in (probe 10/12/2026)."""
+    return os.environ.get("LCA_PP_MARK", "peopleplanner.biz")
+
+
+CARE_PLANNING = "Care Planning"     # menu item (confirmed in the probe's menu list, 10/12/2026)
+CP_DIRECT_GRACE_S = 15              # Care Planning's own address: if not signed in by then, use the menu
