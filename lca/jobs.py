@@ -4,6 +4,8 @@ contain names)."""
 import threading
 import uuid
 
+from .cp.case import CaseNotFound
+from .cp.formfill import FormNotSaved
 from .evo.session import BrowserClosed, NavigationError, SignInTimeout
 from .privacy import TaskRun
 
@@ -17,6 +19,10 @@ class UserFacingError(Exception):
 
 
 FRIENDLY = {
+    CaseNotFound: ("No client with that name was found in Care Planning. Check the spelling, "
+                   "or paste the client's Care Planning address."),
+    FormNotSaved: ("Care Planning did not accept the form, so it was not saved. "
+                   "Please check the client's Key Contacts in Care Planning."),
     SignInTimeout: "Sign-in needed: please sign in to Access in the browser window, then run again",
     BrowserClosed: ("The Access window was closed before the run finished. Please run again, and leave the "
                     "Access window open until this page says Done: the app closes it itself."),

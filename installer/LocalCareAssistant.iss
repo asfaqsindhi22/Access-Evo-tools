@@ -40,6 +40,7 @@ Type: filesandordirs; Name: "{localappdata}\LocalCareAssistant\work"
 Type: filesandordirs; Name: "{localappdata}\LocalCareAssistant\browser-profile"
 Type: files; Name: "{localappdata}\LocalCareAssistant\instance.json"
 Type: filesandordirs; Name: "{localappdata}\LocalCareAssistant\archive"
+Type: filesandordirs; Name: "{localappdata}\LocalCareAssistant\clients"
 Type: filesandordirs; Name: "{app}"
 
 [Code]

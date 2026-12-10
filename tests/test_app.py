@@ -1,3 +1,4 @@
+import json
 import openpyxl
 import shutil
 import time
@@ -259,3 +260,86 @@ def test_tracker_job_refuses_a_file_that_is_not_a_tracker(client, stub_nav, tmp_
     s = _wait(client, r.json()["job_id"])
     assert s["state"] == "failed"
     assert "isn't a Visit Time Tracker report" in s["error"]
+
+
+KC = [{"section": "nok", "name": "Bravo Smith", "type": "Son", "details": "07700", "emergency": True},
+      {"section": "medical", "name": "Dr Charlie", "type": "GP", "details": ""}]
+
+
+@pytest.fixture
+def stub_kc(monkeypatch):
+    from lca.cp.key_contacts import SaveResult
+    from lca.tasks import key_contacts_task as kct
+    class Ctx:
+        def new_page(self):
+            return "page"
+    seen = {}
+    monkeypatch.setattr(kct, "open_session", lambda **k: Ctx())
+    monkeypatch.setattr(kct, "close_session", lambda ctx: None)
+    monkeypatch.setattr(kct, "wait_for_signin", lambda ctx, timeout_s, **k: None)
+    monkeypatch.setattr(kct, "open_care_planning", lambda ctx, **k: "page")
+    def find(page, name, **k):
+        seen["find"] = name
+        return "501"
+    monkeypatch.setattr(kct, "find_case", find)
+    def save(page, case_id, contacts):
+        seen["save"] = (case_id, contacts)
+        return SaveResult(2, 0, False)
+    monkeypatch.setattr(kct, "save_key_contacts", save)
+    return seen
+
+
+def test_key_contacts_api_rejects_bad_type(client, stub_kc):
+    r = client.post("/api/key-contacts", json={"client": "Alpha Smith", "case_url": "",
+                                               "contacts": [{"section": "nok", "name": "X", "type": "Cousin"}]})
+    assert r.status_code == 400 and "row 1" in r.text
+    assert "save" not in stub_kc
+
+
+def test_key_contacts_job_completes(client, stub_kc):
+    r = client.post("/api/key-contacts", json={"client": "Alpha Smith", "case_url": "", "contacts": KC})
+    s = _wait(client, r.json()["job_id"])
+    assert s["state"] == "done", s
+    assert s["result"] == {"client": "A.S.", "added": 2, "already_there": 0, "edited_existing": False}
+    blob = json.dumps(s)
+    assert "Alpha" not in blob and "Smith" not in blob
+    assert stub_kc["find"] == "Alpha Smith"
+    case_id, contacts = stub_kc["save"]
+    assert case_id == "501" and [c.name for c in contacts] == ["Bravo Smith", "Dr Charlie"] and contacts[0].emergency
+    from lca import paths
+    rec = json.loads(sorted((paths.app_data_dir() / "run-records").glob("*.json"))[-1].read_text())
+    assert "contacts" in rec["data_types_read"]
+    assert "Alpha" not in json.dumps(rec)
+    assert client.get("/api/checklist", params={"client": "alpha smith"}).json()["contacts"][0]["name"] == "Bravo Smith"
+
+
+def test_key_contacts_uses_pasted_address(client, stub_kc):
+    r = client.post("/api/key-contacts", json={"client": "Alpha Smith", "contacts": KC,
+                                               "case_url": "https://cloud6.mobizio.com/eoutcomeservice/branch/case_dashboard?id=777"})
+    _wait(client, r.json()["job_id"])
+    assert "find" not in stub_kc and stub_kc["save"][0] == "777"
+
+
+def test_key_contacts_friendly_messages(client, stub_kc, monkeypatch):
+    from lca.cp.case import CaseAmbiguous
+    from lca.tasks import key_contacts_task as kct
+    def amb(page, name, **k):
+        raise CaseAmbiguous(3)
+    monkeypatch.setattr(kct, "find_case", amb)
+    r = client.post("/api/key-contacts", json={"client": "Alpha Smith", "case_url": "", "contacts": KC})
+    s = _wait(client, r.json()["job_id"])
+    assert s["state"] == "failed" and s["error"].startswith("3 clients match")
+
+
+def test_checklist_put_and_get(client):
+    r = client.put("/api/checklist", json={"client": "Alpha Smith", "contacts": KC})
+    assert r.status_code == 200
+    assert client.get("/api/checklist", params={"client": "Alpha Smith"}).json()["contacts"] == r.json()["contacts"]
+    bad = client.put("/api/checklist", json={"client": "Alpha Smith", "contacts": [{"section": "nok", "name": "", "type": "Son"}]})
+    assert bad.status_code == 400 and "row 1" in bad.text
+    assert client.put("/api/checklist", json={"client": " ", "contacts": KC}).status_code == 400
+
+
+def test_checklist_rejects_wrong_shape(client):
+    r = client.put("/api/checklist", json={"client": "A B", "contacts": [{"section": "nok"}]})
+    assert r.status_code == 400

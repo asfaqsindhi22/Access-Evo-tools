@@ -32,3 +32,9 @@ def test_uninstall_removes_archive():
     iss = (ROOT / "installer" / "LocalCareAssistant.iss").read_text()
     section = iss.split("[UninstallDelete]")[1].split("\n[")[0]
     assert "LocalCareAssistant\\archive" in section
+
+
+def test_uninstall_removes_clients():
+    iss = (ROOT / "installer" / "LocalCareAssistant.iss").read_text()
+    section = iss.split("[UninstallDelete]")[1].split("\n[")[0]
+    assert "LocalCareAssistant\\clients" in section

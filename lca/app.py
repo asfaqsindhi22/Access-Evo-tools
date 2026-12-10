@@ -12,7 +12,9 @@ from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import jobs, paths, settings
-from .tasks import probe_task, visit_time_tracker as vtt
+from .cp import checklist as cl
+from .cp.key_contacts import validate as validate_contacts
+from .tasks import key_contacts_task as kct, probe_task, visit_time_tracker as vtt
 
 STATIC = Path(__file__).parent / "static"
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -106,6 +108,48 @@ async def tracker(start: str = Form(...), end: str = Form(...), branch: str = Fo
                      fresh=fresh.lower() in ("1", "true", "on", "yes"), prev_bytes=prev_data)
     settings.save_settings({"branch": branch})
     return started
+
+
+class KeyContactsBody(BaseModel):
+    client: str
+    contacts: list[dict]
+    case_url: str | None = ""
+
+
+def _clean_checklist(body: KeyContactsBody) -> list[dict]:
+    """Validates the contacts; 400 with row-numbered problems (never names) if any are wrong."""
+    if not body.client.strip():
+        raise HTTPException(400, "Type the client's name.")
+    try:
+        contacts = kct.to_contacts(body.contacts)
+        problems = validate_contacts(contacts)
+    except (TypeError, AttributeError):
+        raise HTTPException(400, "The contacts list is not in the right shape.")
+    if problems:
+        raise HTTPException(400, "; ".join(problems))
+    return [{"section": c.section, "name": c.name.strip(), "type": c.type.strip(), "details": c.details or "",
+             "emergency": bool(c.emergency)} for c in contacts]
+
+
+@app.get("/api/checklist")
+def get_checklist(client: str):
+    return cl.load_checklist(client)
+
+
+@app.put("/api/checklist")
+def put_checklist(body: KeyContactsBody):
+    contacts = _clean_checklist(body)
+    data = {"name": body.client.strip(), "contacts": contacts}
+    cl.save_checklist(body.client, data)
+    return data
+
+
+@app.post("/api/key-contacts")
+def key_contacts(body: KeyContactsBody):
+    contacts = _clean_checklist(body)
+    cl.save_checklist(body.client, {"name": body.client.strip(), "contacts": contacts})
+    return _start(lambda run, **k: kct.run(run=run, **k), kct.TASK, kct.PURPOSE,
+                  client=body.client.strip(), case_url=(body.case_url or "").strip(), contacts=contacts)
 
 
 @app.post("/api/probe")

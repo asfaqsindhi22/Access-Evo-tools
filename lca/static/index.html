@@ -12,6 +12,9 @@
   header h1 { font-size:18px; margin:0; font-weight:600; }
   header small { opacity:.8; }
   main { max-width:860px; margin:24px auto; padding:0 16px; }
+  #kcTable { width:100%; table-layout:fixed; } #kcTable th:nth-child(1){width:118px} #kcTable th:nth-child(3){width:130px}
+  #kcTable th:nth-child(4){width:80px} #kcTable th:nth-child(6){width:84px}
+  #kcTable input[type=text], #kcTable textarea, #kcTable select { width:100%; box-sizing:border-box; }
   .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:20px; margin-bottom:16px; }
   h2 { font-size:16px; margin:0 0 12px; color:var(--navy); }
   .row { display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin-bottom:12px; }
@@ -69,6 +72,23 @@
     <p class="muted">A separate browser window opens for Access. Sign in there yourself; this app never sees your password.</p>
   </section>
 
+  <section class="card">
+    <h2>Care Planning: Key Contacts</h2>
+    <div class="row">
+      <label>Client's name <input type="text" id="kcClient" size="28" autocomplete="off"></label>
+      <label>Care Planning address (optional) <input type="text" id="kcUrl" size="40" autocomplete="off"
+        placeholder="Paste the client's page address if the name finds more than one"></label>
+      <button type="button" onclick="kcLoad()">Load saved</button>
+    </div>
+    <table id="kcTable"><thead><tr><th>Section</th><th>Name</th><th>Type</th><th>Emergency</th><th>Contact details</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="row">
+      <button type="button" onclick="kcAdd()">Add person</button>
+      <button type="button" onclick="kcSave()">Save checklist</button>
+      <button class="primary" id="kcRun" onclick="kcRunJob()">Fill and save in Care Planning</button>
+    </div>
+    <p class="muted">One person per row. If the client already has a Key Contacts Form, the app opens it and adds only the people not on it yet; nothing already there is changed. The checklist stays on this laptop.</p>
+  </section>
+
   <section class="card" id="progressCard" hidden>
     <h2>Progress</h2>
     <p id="signinBox" hidden><button class="primary" id="signinBtn" onclick="confirmSignin()">I've signed in</button>
@@ -124,7 +144,7 @@ async function loadSettings() {
   const r = await api('/api/settings'); const s = await r.json();
   if ([...$('branch').options].some(o => o.text === s.branch)) $('branch').value = s.branch; $('ppUrl').value = s.people_planner_url || ''; setYesterday();
 }
-function busy(on) { $('run').disabled = on; }
+function busy(on) { $('run').disabled = on; if ($('kcRun')) $('kcRun').disabled = on; }
 function addLog(text, cls) { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; $('log').appendChild(li); }
 
 let currentJob = null;
@@ -210,6 +230,61 @@ async function quitApp() {
   document.body.innerHTML = '<main><div class="card"><h2>Local Care Assistant has closed.</h2>' +
     '<p>Open it again from the desktop shortcut.</p></div></main>';
 }
+const KC_SECTIONS = {nok: 'Next of Kin', medical: 'Medical', other: 'Additional'};
+const KC_TYPES = {
+  nok: ['Mother','Father','Sister','Brother','Husband','Wife','Daughter','Son','Niece','Nephew','Friend','Granddaughter','Grandson','Family','Other'],
+  medical: ['GP','Nurse','Pharmacist','Key Holder','Other'],
+  other: ['Gas','Electric','Water','Benefit Inquiry','Care Quality Commission','Other']};
+function kcOptions(sel, list, value) {
+  sel.innerHTML = '';
+  for (const t of list) { const o = document.createElement('option'); o.value = o.textContent = t; sel.appendChild(o); }
+  if (list.includes(value)) sel.value = value;
+}
+function kcAdd(c = {}) {
+  const tr = document.createElement('tr');
+  const sec = document.createElement('select');
+  for (const [k, v] of Object.entries(KC_SECTIONS)) { const o = document.createElement('option'); o.value = k; o.textContent = v; sec.appendChild(o); }
+  sec.value = KC_SECTIONS[c.section] ? c.section : 'nok';
+  const name = document.createElement('input'); name.type = 'text'; name.value = c.name || ''; name.autocomplete = 'off';
+  const type = document.createElement('select');
+  const em = document.createElement('input'); em.type = 'checkbox'; em.checked = !!c.emergency;
+  const det = document.createElement('textarea'); det.rows = 2; det.value = c.details || '';
+  const del = document.createElement('button'); del.type = 'button'; del.textContent = 'Remove'; del.onclick = () => tr.remove();
+  const sync = () => { kcOptions(type, KC_TYPES[sec.value], type.value || c.type); em.disabled = sec.value !== 'nok'; if (em.disabled) em.checked = false; };
+  sec.onchange = sync; sync();
+  for (const el of [sec, name, type, em, det, del]) { const td = document.createElement('td'); td.appendChild(el); tr.appendChild(td); }
+  tr._get = () => ({section: sec.value, name: name.value.trim(), type: type.value, emergency: em.checked, details: det.value});
+  $('kcTable').tBodies[0].appendChild(tr);
+}
+function kcRows() { return [...$('kcTable').tBodies[0].rows].map(tr => tr._get()).filter(c => c.name); }
+function kcBody() { return {client: $('kcClient').value.trim(), case_url: $('kcUrl').value.trim(), contacts: kcRows()}; }
+async function kcLoad() {
+  if (!$('kcClient').value.trim()) { alert("Type the client's name first."); return; }
+  const r = await api('/api/checklist?client=' + encodeURIComponent($('kcClient').value.trim()));
+  const j = await r.json(); $('kcTable').tBodies[0].innerHTML = '';
+  for (const c of j.contacts || []) kcAdd(c);
+  if (!(j.contacts || []).length) { kcAdd(); alert('No saved checklist for that name yet.'); }
+}
+async function kcSave() {
+  const r = await api('/api/checklist', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(kcBody())});
+  const j = await r.json(); alert(r.ok ? 'Checklist saved on this laptop.' : detail(j));
+}
+async function kcRunJob() {
+  const body = kcBody();
+  if (!body.client) { alert("Type the client's name first."); return; }
+  if (!body.contacts.length) { alert('Add at least one person.'); return; }
+  startUI();
+  const r = await api('/api/key-contacts', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  if (!r.ok) { const e = await r.json(); addLog(detail(e), 'err'); busy(false); return; }
+  poll((await r.json()).job_id, res => {
+    addLog('Finished.', 'done');
+    const rows = [['Client', res.client], ['Added', res.added], ['Already on the form', res.already_there],
+                  ['Existing form edited', res.edited_existing ? 'Yes' : 'No (new form)']];
+    $('result').innerHTML = '<table>' + rows.map(([k, v]) => `<tr><td>${k}</td><td class="n">${escapeHtml(v)}</td></tr>`).join('') + '</table>';
+    $('resultCard').hidden = false;
+  });
+}
+kcAdd();
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 loadSettings();
 </script>

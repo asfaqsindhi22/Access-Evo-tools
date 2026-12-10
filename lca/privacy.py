@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import paths
 
-DATA_KINDS = {"client names", "carer names", "visit times", "care notes", "funder"}
+DATA_KINDS = {"client names", "carer names", "visit times", "care notes", "funder", "contacts"}
 
 
 def _remove(p: Path) -> None:
