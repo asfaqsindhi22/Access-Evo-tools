@@ -185,40 +185,45 @@ def dismiss_popups(page) -> str | None:
 
 def _click_launcher(page) -> None:
     """Click the Access Button, closing any pop-up in the way first (and again if one appears late)."""
-    dismiss_popups(page)
-    try:
-        page.locator(sel.LAUNCHER).first.click(timeout=5000)
-    except PlaywrightError:
-        deadline = time.monotonic() + 5
-        while not dismiss_popups(page) and time.monotonic() < deadline:
-            page.wait_for_timeout(500)
-        page.locator(sel.LAUNCHER).first.click(timeout=sel.MENU_CLICK_TIMEOUT_MS)
+    deadline = time.monotonic() + sel.MENU_TOTAL_S
+    while True:
+        dismiss_popups(page)
+        try:
+            page.locator(sel.LAUNCHER).first.click(timeout=sel.MENU_STEP_MS)
+            return
+        except PlaywrightError:
+            if time.monotonic() >= deadline:
+                raise
 
 
-def _choose_from_menu(page, label: str, then_click: bool = True, attempts: int = 3) -> None:
-    """Access Button > (Products) > label. A pop-up can appear at any moment after sign-in and
-    cover the menu, so each attempt closes pop-ups first and opens the menu again."""
-    for attempt in range(attempts):
-        last = attempt == attempts - 1
-        if attempt:
+def _choose_from_menu(page, label: str, then_click: bool = True) -> None:
+    """Access Button > (Products) > label. A pop-up (e.g. "Set up your MyEvo") can appear at any
+    moment after sign-in and cover the menu, so work in short steps: close pop-ups, open the
+    menu, look for the item, and go round again until sel.MENU_TOTAL_S is used up."""
+    deadline = time.monotonic() + sel.MENU_TOTAL_S
+    first = True
+    while True:
+        if not first:
             try:
                 page.keyboard.press("Escape")  # close a half-open menu before reopening it
             except PlaywrightError:
                 pass
+        first = False
         dismiss_popups(page)
         try:
-            page.locator(sel.LAUNCHER).first.click(timeout=sel.MENU_CLICK_TIMEOUT_MS if last else 5000)
+            page.locator(sel.LAUNCHER).first.click(timeout=sel.MENU_STEP_MS)
             try:
-                page.get_by_text(sel.MENU_PRODUCTS, exact=True).first.click(timeout=2000)
+                page.get_by_text(sel.MENU_PRODUCTS, exact=True).first.click(timeout=sel.MENU_STEP_MS)
             except PlaywrightError:
-                pass  # no "Products" heading in this Access
+                pass  # no "Products" heading in this Access, or a pop-up is in the way
             item = page.get_by_text(label, exact=True).first
-            item.wait_for(state="visible", timeout=sel.MENU_CLICK_TIMEOUT_MS if last else 5000)
+            item.wait_for(state="visible", timeout=sel.MENU_STEP_MS)
             if then_click:
-                item.click(timeout=5000)
+                dismiss_popups(page)
+                item.click(timeout=sel.MENU_STEP_MS)
             return
         except PlaywrightError:
-            if last:
+            if time.monotonic() >= deadline:
                 raise
 
 
@@ -277,12 +282,10 @@ def open_people_planner(ctx):
     step = "people_planner:launcher"
     try:
         step = "people_planner:menu_item"
-        _choose_from_menu(home, sel.PEOPLE_PLANNER, then_click=False)
-        item = home.get_by_text(sel.PEOPLE_PLANNER, exact=True).first
-        dismiss_popups(home)
         pages_before = set(ctx.pages)
         frames_before = {f: f.url for f in home.frames}
-        item.click()
+        # the click happens inside the retry loop: a pop-up can cover the item at the last moment
+        _choose_from_menu(home, sel.PEOPLE_PLANNER, then_click=True)
         step = "people_planner:open"
         deadline = time.monotonic() + sel.PP_OPEN_TIMEOUT_S
         pp = None
