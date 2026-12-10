@@ -25,7 +25,8 @@ def fake(tmp_path, monkeypatch):
            FIELD_MAP["Planned Start"]: "2026-12-08T09:00:00.000Z", FIELD_MAP["Planned End"]: "2026-12-08T09:30:00.000Z",
            FIELD_MAP["Service User"]: "Test, Alpha", FIELD_MAP["Carer"]: "Carer, Bravo", FIELD_MAP["Status"]: "Completed",
            FIELD_MAP["Check In"]: "", FIELD_MAP["Check Out"]: "", FIELD_MAP["Note"]: "ok", "isDeleted": False}
-    f = FakeEvo(ems, cp_rows=[row], auto_signin=0)
+    f = FakeEvo(ems, cp_rows=[row], auto_signin=0,
+                cases=[{"id": "5501", "name": "Alpha Casename"}, {"id": "5502", "name": "Bravo Casename"}])
     monkeypatch.setenv("LCA_EVO_BASE", f.base)
     monkeypatch.setenv("LCA_CP_BASE", f.base + "/cp.html")
     monkeypatch.setenv("LCA_PP_MARK", "/pp.html")   # stands in for peopleplanner.biz
@@ -96,7 +97,7 @@ def test_probe_returns_no_values(fake, ctx):
     res = json.loads(out)
     steps = {s["step"]: s["ok"] for s in res["steps"]}
     assert steps == {"signed_in": True, "launcher_menu": True, "people_planner": True, "ems_frame": True, "ems_controls": True,
-                     "care_planning_rest": True}
+                     "care_planning_rest": True, "cp_cases": True, "cp_key_contacts_form": True}
     names = {c["name"] for c in res["ems_controls"]}
     assert {"ddlType", "ddlBranch", "btnExport"} <= names
     assert FIELD_MAP["Service User"] in res["cp_keys"]
@@ -296,3 +297,27 @@ def test_people_planner_site_is_allowed_through_the_lock():
     from lca.evo.netlock import is_allowed
     assert is_allowed("servicea1-appgrp33.peopleplanner.biz")
     assert not is_allowed("peopleplanner.biz.evil.example")
+
+
+def test_probe_reports_cp_structure(fake, ctx):
+    S.wait_for_signin(ctx, timeout_s=20)
+    res = probe(ctx)
+    out = json.dumps(res)
+    assert res["cp_case_links"] == 2
+    assert any(i["type"] == "search" for i in res["cp_case_search"])
+    kc = res["cp_key_contacts"]
+    assert kc["missing_ids"] == []
+    assert all(kc["add_row_found"].values()) and set(kc["add_row_found"]) == {"nok", "medical", "other"}
+    assert all(kc["type_options_match"].values())
+    assert {"tag": "a", "id": "Table_1_1"}.items() <= next(c for c in kc["add_row_candidates"]["nok"] if c["tag"] == "a").items()
+    assert fake.submissions == 0
+    assert "Casename" not in out and "5501" not in out and "5502" not in out
+
+
+def test_probe_reports_mismatched_types(fake, ctx, monkeypatch):
+    from lca.cp import key_contacts as kc
+    monkeypatch.setitem(kc.TYPES, "medical", ["GP"])
+    S.wait_for_signin(ctx, timeout_s=20)
+    res = probe(ctx)
+    assert res["cp_key_contacts"]["type_options_match"] == {"nok": True, "medical": False, "other": True}
+    assert [s["ok"] for s in res["steps"] if s["step"] == "cp_key_contacts_form"] == [False]

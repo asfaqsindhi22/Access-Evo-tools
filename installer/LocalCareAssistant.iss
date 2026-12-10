@@ -1,7 +1,7 @@
 ; One-click installer for Local Care Assistant. Per-user install: no admin rights needed.
 #define AppVersion GetEnv("LCA_VERSION")
 #if AppVersion == ""
-  #define AppVersion "0.1.7"
+  #define AppVersion "0.2.0"
 #endif
 
 [Setup]

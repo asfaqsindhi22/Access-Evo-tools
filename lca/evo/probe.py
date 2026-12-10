@@ -35,6 +35,28 @@ def _clean_url(u: str) -> str:
     return re.sub(r"\d{3,}", "#", u)  # hide record ids in paths
 
 
+CASE_INPUTS_JS = """() => Array.from(document.querySelectorAll('input')).slice(0, 30).map(e => ({
+  tag: e.tagName.toLowerCase(), type: e.getAttribute('type') || '', name: e.getAttribute('name') || '',
+  id: e.id || '', placeholder: (e.getAttribute('placeholder') || '').slice(0, 40)}))"""
+
+# What sits after each table (where the "+" should be): structure only.
+AFTER_TABLE_JS = """sel => { const t = document.querySelector(sel); if (!t) return [];
+  const out = []; let n = t.nextElementSibling;
+  while (n && out.length < 10) {
+    for (const e of [n, ...n.querySelectorAll('a,button,img,i,span')]) {
+      if (out.length >= 10) break;
+      out.push({tag: e.tagName.toLowerCase(), id: (e.id || '').slice(0, 40), cls: (e.getAttribute('class') || '').slice(0, 40),
+                title: (e.getAttribute('title') || '').slice(0, 20), aria: (e.getAttribute('aria-label') || '').slice(0, 20)});
+    }
+    if (n.tagName === 'TABLE') break;
+    n = n.nextElementSibling;
+  }
+  return out; }"""
+
+OPTIONS_JS = """cid => { const e = document.getElementById('form_component_' + cid);
+  return e && e.tagName === 'SELECT' ? [...e.options].map(o => o.text.trim()).filter(t => t && t !== 'Select') : null; }"""
+
+
 def _keys(obj, prefix="", depth=0):
     out = []
     if isinstance(obj, dict) and depth < 3:
@@ -145,6 +167,60 @@ def probe(ctx) -> dict:
         return True
 
     step("care_planning_rest", cp)
+
+    # Care Planning forms: confirm the Key Contacts layout on a blank form. Never submitted.
+    from lca.cp import selectors as cs
+    from lca.cp.case import case_id_from_url
+    from lca.cp.formfill import field_ids
+    from lca.cp.key_contacts import FIRST_ROW, TYPES
+    cp_box = {}
+
+    def cp_cases():
+        page = cp_box.get("page") or ctx.new_page()
+        cp_box["page"] = page
+        page.goto(cs.cases_url())
+        try:
+            page.locator(cs.CASE_SEARCH).first.wait_for(state="visible", timeout=20000)
+        except PlaywrightError:
+            pass
+        page.wait_for_timeout(1500)
+        res["cp_case_search"] = page.evaluate(CASE_INPUTS_JS)
+        hrefs = page.eval_on_selector_all(cs.CASE_LINK, "els => els.map(e => e.getAttribute('href') || '')")
+        res["cp_case_links"] = len(hrefs)
+        ids = [i for i in (case_id_from_url(h) for h in hrefs) if i]
+        cp_box["case"] = ids[0] if ids else None   # kept here only, never reported
+        return page.locator(cs.CASE_SEARCH).count() > 0 and bool(ids)
+
+    def cp_form():
+        page = cp_box["page"]
+        page.goto(cs.new_form_url(cp_box["case"], cs.GROUP_KEY_CONTACTS, cs.FORM_KEY_CONTACTS))
+        try:
+            page.locator(cs.SUBMIT).first.wait_for(state="visible", timeout=30000)
+        except PlaywrightError:
+            pass
+        found = set(field_ids(page))
+        kc = {"submit_found": page.locator(cs.SUBMIT).count() > 0,
+              "missing_ids": [c for ids in FIRST_ROW.values() for c in ids if c not in found],
+              "add_row_found": {}, "add_row_candidates": {}, "type_options_match": {}}
+        for sec, anchor in cs.ADD_ROW.items():
+            kc["add_row_found"][sec] = page.locator(anchor).count() > 0
+            kc["add_row_candidates"][sec] = page.evaluate(AFTER_TABLE_JS, anchor + "_Table")
+            live = page.evaluate(OPTIONS_JS, FIRST_ROW[sec][1])
+            kc["type_options_match"][sec] = live == TYPES[sec]
+        res["cp_key_contacts"] = kc
+        page.goto(cs.cases_url())   # leave the blank form without submitting
+        return (kc["submit_found"] and not kc["missing_ids"] and all(kc["add_row_found"].values())
+                and all(kc["type_options_match"].values()))
+
+    if step("cp_cases", cp_cases) or cp_box.get("case"):
+        step("cp_key_contacts_form", cp_form)
+    else:
+        res["steps"].append({"step": "cp_key_contacts_form", "ok": False, "error_type": "Skipped"})
+    if cp_box.get("page"):
+        try:
+            cp_box["page"].close()
+        except PlaywrightError:
+            pass
     from .netlock import blocked
     res["blocked_hosts"] = blocked(ctx)
     try:
