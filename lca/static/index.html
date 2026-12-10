@@ -49,7 +49,9 @@
     <div class="row">
       <label>From <input type="date" id="start"></label>
       <label>To <input type="date" id="end"></label>
-      <label>Branch <input type="text" id="branch" size="22"></label>
+      <label>Branch <select id="branch">
+        <option>All except Preston</option><option>Warwickshire Branch</option><option>WCC/SL</option><option>Coventry Branch</option>
+      </select></label>
     </div>
     <div class="row">
       <label>Already have the EMS file? (optional) <input type="file" id="ems" accept=".xlsx"></label>
@@ -120,7 +122,7 @@ async function savePpUrl() {
 }
 async function loadSettings() {
   const r = await api('/api/settings'); const s = await r.json();
-  $('branch').value = s.branch; $('ppUrl').value = s.people_planner_url || ''; setYesterday();
+  if ([...$('branch').options].some(o => o.text === s.branch)) $('branch').value = s.branch; $('ppUrl').value = s.people_planner_url || ''; setYesterday();
 }
 function busy(on) { $('run').disabled = on; }
 function addLog(text, cls) { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; $('log').appendChild(li); }

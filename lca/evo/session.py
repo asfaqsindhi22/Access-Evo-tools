@@ -400,25 +400,56 @@ def find_ems_frame(ctx):
     return None
 
 
+def _wait_ems_frame(ctx, page, seconds: int):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        frame = find_ems_frame(ctx)
+        if frame is not None:
+            frame.wait_for_load_state()
+            return frame
+        page.wait_for_timeout(500)
+    return None
+
+
 def open_ems_analysis(ctx):
+    """People Planner > Monitoring (tab, click) > Visit > EMS (hover) > Analysis (click); the form
+    loads in iframe #ifrmDetail. If the menu fails, open the form's own page as a backup."""
     frame = find_ems_frame(ctx)
     if frame is not None:
         return frame
     pp = open_people_planner(ctx)
+    page = pp if hasattr(pp, "is_closed") else pp.page
     try:
-        for label in sel.EMS_MENU_PATH:
-            pp.get_by_text(label, exact=True).first.hover()
-        pp.get_by_text(sel.EMS_ITEM, exact=True).first.click()
-        page = pp if hasattr(pp, "is_closed") else pp.page
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            frame = find_ems_frame(ctx)
-            if frame is not None:
-                frame.wait_for_load_state()
-                return frame
-            page.wait_for_timeout(500)
+        from urllib.parse import urlsplit
+        origin = "{0.scheme}://{0.netloc}".format(urlsplit(pp.url))
+    except ValueError:
+        origin = ""
+    try:
+        if sel.PP_MONITORING_PATH not in pp.url:
+            tab = pp.locator(sel.PP_TAB_MONITORING).first
+            if tab.count():
+                tab.click(timeout=sel.MENU_CLICK_TIMEOUT_MS)
+            else:
+                pp.get_by_text(sel.EMS_MENU_PATH[0], exact=True).first.click(timeout=sel.MENU_CLICK_TIMEOUT_MS)
+            pp.wait_for_url("**" + sel.PP_MONITORING_PATH + "*", timeout=30000)
+        for css, label in zip(sel.PP_MENU_HOVER, sel.EMS_MENU_PATH[1:]):
+            item = pp.locator(css).first
+            (item if item.count() else pp.get_by_text(label, exact=True).first).hover(timeout=sel.MENU_CLICK_TIMEOUT_MS)
+        leaf = pp.locator(sel.PP_MENU_ANALYSIS).first
+        (leaf if leaf.count() else pp.get_by_text(sel.EMS_ITEM, exact=True).first).click(timeout=sel.MENU_CLICK_TIMEOUT_MS)
+        frame = _wait_ems_frame(ctx, page, 60)
+        if frame is not None:
+            return frame
     except PlaywrightError:
         pass
+    if origin and hasattr(pp, "goto"):  # backup: the EMS Analysis form's own page
+        try:
+            pp.goto(origin + sel.EMS_DIRECT_PATH)
+            frame = _wait_ems_frame(ctx, page, 30)
+            if frame is not None:
+                return frame
+        except PlaywrightError:
+            pass
     raise nav_failure(ctx, "ems_frame")
 
 

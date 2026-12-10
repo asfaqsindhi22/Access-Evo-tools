@@ -78,7 +78,7 @@ def test_export_sets_controls_in_order(fake, ctx, tmp_path):
     S.wait_for_signin(ctx, timeout_s=20)
     dest = tmp_path / "dl"
     dest.mkdir()
-    export_ems(ctx, D, D, "Coventry", dest)
+    export_ems(ctx, D, D, "Coventry Branch", dest)
     frame = S.find_ems_frame(ctx)
     assert frame.evaluate("window.lcaPostbacks()") == ["Type", "Branch", "Area", "By", "Start", "End"]
 

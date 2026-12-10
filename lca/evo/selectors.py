@@ -36,23 +36,32 @@ NOT_PRODUCT_FRAMES = ("button-app.", "/identity/", "identity.accessacloud.com", 
 MENU_TOTAL_S = 20                   # give up on the menu route after this
 
 # People Planner: Monitoring > Visit (hover) > EMS > Analysis
-EMS_MENU_PATH = ["Monitoring", "Visit", "EMS"]
+# People Planner route to EMS Analysis, CONFIRMED by the Claude in Chrome map (10/12/2026):
+# the "Monitoring" top tab navigates on CLICK to /Monitoring/Monitoring.aspx; in its second row
+# Visit and EMS open on HOVER, and Analysis is CLICKED. The form then loads in iframe #ifrmDetail.
+EMS_MENU_PATH = ["Monitoring", "Visit", "EMS"]   # labels (first one also marks People Planner as ready)
+PP_MONITORING_PATH = "/Monitoring/Monitoring.aspx"
+PP_TAB_MONITORING = "[id^='Header_RadTabStrip1'] >> text=Monitoring"
+PP_MENU_HOVER = ["#Header_ctl06_m0", "#Header_ctl06_m0_m1"]          # Visit, EMS
+PP_MENU_ANALYSIS = "#Header_ctl06_m0_m1_m0"                          # Analysis
 EMS_ITEM = "Analysis"
 EMS_FRAME_MARK = "DutyEMSAnalysisExport"
+EMS_DIRECT_PATH = "/Finance/Duty/Exports/DutyEMSAnalysisExport.aspx"  # backup: the form's own page
 
-# (label, selector, fixed value or None). Order matters: set one, wait, then the next.
-# GUESS: control names (ASP.NET style, matched by name ending).
+# (label, selector, fixed value or None). Order matters: each change posts the form back.
+# CONFIRMED ids (10/12/2026). Branch options: All, Warwickshire Branch, WCC/SL, Coventry Branch.
 EMS_CONTROLS = [
-    ("Type", "select[name$='ddlType']", "Detail"),
-    ("Branch", "select[name$='ddlBranch']", None),
-    ("Area", "select[name$='ddlArea']", "All"),
-    ("By", "select[name$='ddlBy']", "Customer"),
-    ("Start", "input[name$='txtStartDate']", None),
-    ("End", "input[name$='txtEndDate']", None),
+    ("Type", "#ddlType", "Detail"),
+    ("Branch", "#ddlBranch", None),
+    ("Area", "#ddlBranchArea", "All"),
+    ("By", "#ddlBy", "Customer"),
+    ("Start", "#txtDateStart", None),
+    ("End", "#txtDateEnd", None),
 ]
-EMS_EXPORT = "input[name$='btnExport']"
+EMS_EXPORT = "#btnExport, input[name$='btnExport']"
+EMS_BRANCHES = ["All except Preston", "Warwickshire Branch", "WCC/SL", "Coventry Branch"]
 DATE_FORMAT = "%d/%m/%Y"
-DEFAULT_BRANCH = "All except Preston"  # the form's own default; left untouched
+DEFAULT_BRANCH = "All except Preston"  # Access has no Preston branch: "All" is chosen and the tracker leaves Preston out
 
 # Pop-ups Access shows over the page after sign-in, e.g. "Set up your MyEvo" (seen 10/12/2026).
 # Only "decline / close" buttons are ever clicked, never "Add ..." or "Accept".

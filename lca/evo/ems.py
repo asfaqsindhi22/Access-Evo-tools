@@ -18,7 +18,7 @@ def _settle(frame) -> None:
 
 def export_ems(ctx, start: dt.date, end: dt.date, branch: str, dest: Path) -> Path:
     frame = open_ems_analysis(ctx)
-    values = {"Branch": None if branch == sel.DEFAULT_BRANCH else branch,
+    values = {"Branch": "All" if branch == sel.DEFAULT_BRANCH else branch,
               "Start": start.strftime(sel.DATE_FORMAT), "End": end.strftime(sel.DATE_FORMAT)}
     try:
         for label, css, fixed in sel.EMS_CONTROLS:
@@ -26,7 +26,7 @@ def export_ems(ctx, start: dt.date, end: dt.date, branch: str, dest: Path) -> Pa
             if value is None:
                 continue
             el = frame.locator(css).first
-            if css.startswith("select"):
+            if el.evaluate("e => e.tagName") == "SELECT":
                 el.select_option(label=value)
             else:
                 el.fill(value)

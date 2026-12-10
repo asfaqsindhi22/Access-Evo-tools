@@ -16,6 +16,23 @@ The client's checklist is a JSON file on the laptop. A new task, API route and p
 
 **Spec:** `docs/2026-12-09-local-care-assistant-design.md` section 10. The form ids come from the care-risk-assessor skill, under "Key Contacts (formId 9187, data group 3140)".
 
+## Confirmed on the real Care Planning (Claude in Chrome map, 10/12/2026)
+
+These replace the guesses below wherever they differ.
+
+- Cases list: `https://cloud6.mobizio.com/eoutcomeservice/branch?serviceId=340`. The table is `#casesTable` (DataTables).
+- The cases search box is the table filter `#casesTable_filter input[type=search]`. Not `#global-search`.
+- A case link is `/eoutcomeservice/branch/case_dashboard?id=N`. Its side tabs use `caseId=N`. So `case_id_from_url` and `find_case` read `id=` as well as `caseId=`.
+- Key Contacts tab: `/case_data_group?caseId=N&serviceDataGroupId=3140`, with the button `#addNewFormBtn` "Add Key Contacts Form". The form is `/new_case_form?caseId=N&serviceDataGroupId=3140&formId=9187`, `form#formToSubmit`.
+- Submit: `button#btnSubmitDynamicForm` (name `btnSave`, text "Submit").
+- Tables:
+  - `#Table_1_1_Table` (Next of Kin)
+  - `#Table_8_6_Table` (Medical)
+  - `#Table_20_10_Table` (Additional)
+- "+" add-row links: `a#Table_1_1`, `a#Table_8_6` and `a#Table_20_10`. Each is a bare `<a href="">` around `img[src*=btn_add]`, in `div.table-add-row` after the table, with no class, title or aria-label. While the row is being added, `img#<anchor id>_showAddRowRequestImage` is shown. Wait until it is hidden again.
+- Every Type and Emergency select starts with a "Select" option. The first-row ids and option lists match Global Constraints exactly.
+- Risk assessment formIds are as in the skill (Falls 11086, Health 9185, Medication 9189, Moving and Handling 9190, Pressure Care 18487, Eating and Drinking 9181, Environment 9182, Lone Working 9188, External Activities 9183, Weather 18486). The "Add Case Form" button is `#addNewFormBtn`, and the template select is `select#formId`.
+
 ## Global Constraints
 
 - No client data leaves the laptop. The browser is still locked to Access hosts by `lca/evo/netlock.py`.
@@ -91,10 +108,10 @@ The client's checklist is a JSON file on the laptop. A new task, API route and p
     - `SERVICE_ID = 340`
     - `GROUP_KEY_CONTACTS = 3140`
     - `FORM_KEY_CONTACTS = 9187`
-    - `CASE_SEARCH = "input[type=search], input[name*='search' i], input[placeholder*='search' i]"` (GUESS)
-    - `CASE_LINK = "a[href*='caseId=']"`
-    - `SUBMIT = "button[type=submit]:has-text('Submit'), input[type=submit][value='Submit']"`
-    - `ADD_ROW_XPATH = "xpath=following::*[(self::a or self::button or self::span or self::i) and (contains(@class,'plus') or contains(@class,'add') or normalize-space()='+')][1]"` (GUESS, relative to a table)
+    - `CASE_SEARCH = "#casesTable_filter input[type=search]"` (CONFIRMED)
+    - `CASE_LINK = "a[href*='case_dashboard?id='], a[href*='caseId=']"`
+    - `SUBMIT = "#btnSubmitDynamicForm"` (CONFIRMED)
+    - `ADD_ROW = {"nok": "#Table_1_1", "medical": "#Table_8_6", "other": "#Table_20_10"}` (CONFIRMED). The table is `ADD_ROW[s] + "_Table"`, and the spinner is `ADD_ROW[s] + "_showAddRowRequestImage"`.
   - URL helpers:
     - `cases_url() -> str`
     - `group_url(case_id: str, group: int) -> str`
