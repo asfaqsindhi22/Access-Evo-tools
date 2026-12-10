@@ -27,6 +27,7 @@ LAUNCHER = "button.access-button-header, button[aria-label='Access Button']"
 MENU_PRODUCTS = "Products"          # GUESS: clicked only if present
 PEOPLE_PLANNER = "People Planner"   # GUESS: menu item text
 PP_OPEN_TIMEOUT_S = 30
+PP_DIRECT_READY_MS = 20000         # saved address: People Planner's menu must show within 20 s
 MENU_CLICK_TIMEOUT_MS = 10000       # a wrong guess fails in 10 s, not the 30 s default
 
 # People Planner: Monitoring > Visit (hover) > EMS > Analysis
@@ -47,3 +48,9 @@ EMS_CONTROLS = [
 EMS_EXPORT = "input[name$='btnExport']"
 DATE_FORMAT = "%d/%m/%Y"
 DEFAULT_BRANCH = "All except Preston"  # the form's own default; left untouched
+
+# Pop-ups Access shows over the page after sign-in, e.g. "Set up your MyEvo" (seen 10/12/2026).
+# Only "decline / close" buttons are ever clicked, never "Add ..." or "Accept".
+POPUP_DIALOG = "[role=dialog], [aria-modal=true], .modal.show, .cdk-overlay-pane"
+POPUP_DISMISS_TEXTS = ["Skip for now", "Not now", "Maybe later", "No thanks", "Skip", "Dismiss", "Got it", "Close"]
+POPUP_CLOSE_CSS = "[aria-label='Close' i], [aria-label='Dismiss' i], button.close, button.btn-close"

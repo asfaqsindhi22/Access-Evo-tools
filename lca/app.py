@@ -6,7 +6,7 @@ from pathlib import Path
 import hmac
 import re
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, Body
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -63,7 +63,22 @@ def index():
 @app.get("/api/settings")
 def get_settings():
     s = settings.load_settings()
-    return {"branch": s["branch"]}
+    return {"branch": s["branch"], "people_planner_url": s["people_planner_url"]}
+
+
+@app.put("/api/settings")
+def put_settings(body: dict = Body(...)):
+    if "people_planner_url" in body:
+        raw = (body.get("people_planner_url") or "").strip()
+        if raw:
+            from .evo.session import _address_to_save
+            clean = _address_to_save(raw)
+            if clean is None:
+                raise HTTPException(400, "That isn't an Access address. Copy it from the address bar while People Planner is open.")
+            settings.save_settings({"people_planner_url": clean})
+        else:
+            settings.save_settings({"people_planner_url": None})
+    return get_settings()
 
 
 def _start(fn, task, purpose, **kw):

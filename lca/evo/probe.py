@@ -9,6 +9,7 @@ from playwright.sync_api import Error as PlaywrightError
 from . import selectors as sel
 from .care_planning import FETCH_JS, visits_query_url
 from .care_planning import FIELD_MAP, field
+from .session import _click_launcher, dismiss_popups
 from .session import NavigationError, open_care_planning, prefetch_care_planning, open_ems_analysis, open_people_planner, signed_in_page
 
 HOME_JS = """() => Array.from(document.querySelectorAll('button,a,[role],[aria-label]')).slice(0, 150).map(e => ({
@@ -73,7 +74,8 @@ def probe(ctx) -> dict:
     prefetch_care_planning(ctx)
     def launcher():
         page = signed_in_page(ctx)
-        page.locator(sel.LAUNCHER).first.click(timeout=sel.MENU_CLICK_TIMEOUT_MS)
+        res["popup_closed_with"] = dismiss_popups(page)
+        _click_launcher(page)
         page.wait_for_timeout(800)
         try:
             page.get_by_text(sel.MENU_PRODUCTS, exact=True).first.click(timeout=1500)

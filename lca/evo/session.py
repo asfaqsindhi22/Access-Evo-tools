@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright
 from .. import paths
 from . import netlock
 from . import selectors as sel
+from .. import settings
 from .care_planning import fetch_all, rows_to_csv
 
 
@@ -145,6 +146,116 @@ def _live(handle) -> bool:
         return False
 
 
+def dismiss_popups(page) -> str | None:
+    """Close a pop-up (e.g. "Set up your MyEvo") covering the Access page. Returns which kind of
+    button was used, or None if no pop-up was showing. Never accepts anything."""
+    try:
+        dialogs = [d for d in page.locator(sel.POPUP_DIALOG).all() if d.is_visible()]
+    except PlaywrightError:
+        return None
+    used = None
+    for d in dialogs:
+        for text in sel.POPUP_DISMISS_TEXTS:
+            b = d.get_by_role("button", name=text, exact=True)
+            try:
+                if b.count() and b.first.is_visible():
+                    b.first.click(timeout=3000)
+                    used = text
+                    break
+            except PlaywrightError:
+                pass
+        else:
+            try:
+                c = d.locator(sel.POPUP_CLOSE_CSS)
+                if c.count() and c.first.is_visible():
+                    c.first.click(timeout=3000)
+                    used = "close"
+                    continue
+            except PlaywrightError:
+                pass
+            try:
+                page.keyboard.press("Escape")
+                used = used or "escape"
+            except PlaywrightError:
+                pass
+    if used:
+        page.wait_for_timeout(300)
+    return used
+
+
+def _click_launcher(page) -> None:
+    """Click the Access Button, closing any pop-up in the way first (and again if one appears late)."""
+    dismiss_popups(page)
+    try:
+        page.locator(sel.LAUNCHER).first.click(timeout=5000)
+    except PlaywrightError:
+        deadline = time.monotonic() + 5
+        while not dismiss_popups(page) and time.monotonic() < deadline:
+            page.wait_for_timeout(500)
+        page.locator(sel.LAUNCHER).first.click(timeout=sel.MENU_CLICK_TIMEOUT_MS)
+
+
+def _choose_from_menu(page, label: str, then_click: bool = True, attempts: int = 3) -> None:
+    """Access Button > (Products) > label. A pop-up can appear at any moment after sign-in and
+    cover the menu, so each attempt closes pop-ups first and opens the menu again."""
+    for attempt in range(attempts):
+        last = attempt == attempts - 1
+        if attempt:
+            try:
+                page.keyboard.press("Escape")  # close a half-open menu before reopening it
+            except PlaywrightError:
+                pass
+        dismiss_popups(page)
+        try:
+            page.locator(sel.LAUNCHER).first.click(timeout=sel.MENU_CLICK_TIMEOUT_MS if last else 5000)
+            try:
+                page.get_by_text(sel.MENU_PRODUCTS, exact=True).first.click(timeout=2000)
+            except PlaywrightError:
+                pass  # no "Products" heading in this Access
+            item = page.get_by_text(label, exact=True).first
+            item.wait_for(state="visible", timeout=sel.MENU_CLICK_TIMEOUT_MS if last else 5000)
+            if then_click:
+                item.click(timeout=5000)
+            return
+        except PlaywrightError:
+            if last:
+                raise
+
+
+def _address_to_save(url: str) -> str | None:
+    """People Planner's address without the part after ? or # (which can hold sign-in tokens),
+    and only if it is an Access address the app may open."""
+    from urllib.parse import urlsplit, urlunsplit
+    from . import netlock
+    try:
+        u = urlsplit(url)
+    except ValueError:
+        return None
+    if u.scheme not in ("http", "https") or not netlock.is_allowed(u.hostname):
+        return None
+    return urlunsplit((u.scheme, u.netloc, u.path, "", ""))
+
+
+def _open_pp_directly(ctx, url: str):
+    """Open People Planner straight from its saved address, as Care Planning is. Returns the
+    page, or None (page closed again) if it did not turn out to be People Planner."""
+    page = None
+    try:
+        page = ctx.new_page()
+        page.goto(url, wait_until="domcontentloaded")
+        # People Planner is there when its top menu shows (the first EMS menu label).
+        page.get_by_text(sel.EMS_MENU_PATH[0], exact=True).first.wait_for(
+            state="visible", timeout=sel.PP_DIRECT_READY_MS)
+        return page
+    except PlaywrightError:
+        try:
+            if page is not None:
+                page.close()
+        except PlaywrightError:
+            pass
+        return None
+
+
 def open_people_planner(ctx):
     """Access Button > (Products) > People Planner. People Planner may open in a new tab
     or inside the Access workspace (an iframe); either way return something that can be
@@ -155,16 +266,20 @@ def open_people_planner(ctx):
     home = signed_in_page(ctx)
     if home is None:
         raise SignInTimeout()
+    saved = settings.load_settings().get("people_planner_url")
+    if saved:
+        pp = _open_pp_directly(ctx, saved)
+        if pp is not None:
+            ctx._lca_pp = pp
+            return pp
+        if signed_in_page(ctx) is None:
+            raise SignInTimeout()
     step = "people_planner:launcher"
     try:
-        home.locator(sel.LAUNCHER).first.click(timeout=sel.MENU_CLICK_TIMEOUT_MS)
         step = "people_planner:menu_item"
-        try:
-            home.get_by_text(sel.MENU_PRODUCTS, exact=True).first.click(timeout=3000)
-        except PlaywrightError:
-            pass  # no "Products" heading in this Access: go straight to the item
+        _choose_from_menu(home, sel.PEOPLE_PLANNER, then_click=False)
         item = home.get_by_text(sel.PEOPLE_PLANNER, exact=True).first
-        item.wait_for(state="visible", timeout=sel.MENU_CLICK_TIMEOUT_MS)
+        dismiss_popups(home)
         pages_before = set(ctx.pages)
         frames_before = {f: f.url for f in home.frames}
         item.click()
@@ -189,6 +304,9 @@ def open_people_planner(ctx):
             raise NavigationError(step)
     except PlaywrightError:
         raise nav_failure(ctx, step) from None
+    learned = _address_to_save(pp.url)
+    if learned and learned != saved:
+        settings.save_settings({"people_planner_url": learned})
     ctx._lca_pp = pp
     return pp
 

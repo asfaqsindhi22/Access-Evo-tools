@@ -220,3 +220,13 @@ def test_browser_closed_message_says_leave_open():
     from lca.jobs import friendly
     from lca.evo.session import BrowserClosed
     assert "leave the Access window open" in friendly(BrowserClosed())
+
+
+def test_people_planner_address_setting(client):
+    bad = client.put("/api/settings", json={"people_planner_url": "https://evil.example.com/pp"})
+    assert bad.status_code == 400
+    ok = client.put("/api/settings", json={"people_planner_url": "https://x.accessacloud.com/pp/Home.aspx?t=1"})
+    assert ok.status_code == 200
+    assert client.get("/api/settings").json()["people_planner_url"] == "https://x.accessacloud.com/pp/Home.aspx"
+    assert client.put("/api/settings", json={"people_planner_url": ""}).status_code == 200
+    assert client.get("/api/settings").json()["people_planner_url"] is None

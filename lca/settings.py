@@ -3,7 +3,7 @@ import json
 from . import paths
 
 DEFAULTS = {"branch": "All except Preston", "last_tracker": None, "signin_timeout_s": 600,
-            "extra_allowed_hosts": []}
+            "extra_allowed_hosts": [], "people_planner_url": None}
 
 
 def _file():

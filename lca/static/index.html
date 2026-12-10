@@ -80,6 +80,17 @@
     <h2>Result</h2>
     <div id="result"></div>
   </section>
+
+  <section class="card">
+    <details>
+      <summary>People Planner address (optional)</summary>
+      <p>The app learns this by itself the first time it opens People Planner through the menu, then opens it directly like Care Planning. To set it now: open People Planner, copy the address bar, and paste it here. Anything after "?" is left off.</p>
+      <input type="text" id="ppUrl" size="60" placeholder="Paste the People Planner address here">
+      <button type="button" onclick="savePpUrl()">Save</button>
+      <button type="button" onclick="$('ppUrl').value='';savePpUrl()">Clear</button>
+      <span id="ppUrlMsg"></span>
+    </details>
+  </section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -96,9 +107,15 @@ function setWeekend() {
   const sun = localDate(-back), sat = localDate(-back - 1);
   $('start').value = iso(sat); $('end').value = iso(sun);
 }
+async function savePpUrl() {
+  const r = await api('/api/settings', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+                                         body: JSON.stringify({people_planner_url: $('ppUrl').value})});
+  if (r.ok) { const s = await r.json(); $('ppUrl').value = s.people_planner_url || ''; $('ppUrlMsg').textContent = 'Saved.'; }
+  else { const e = await r.json().catch(() => ({})); $('ppUrlMsg').textContent = e.detail || 'Could not save.'; }
+}
 async function loadSettings() {
   const r = await api('/api/settings'); const s = await r.json();
-  $('branch').value = s.branch; setYesterday();
+  $('branch').value = s.branch; $('ppUrl').value = s.people_planner_url || ''; setYesterday();
 }
 function busy(on) { $('run').disabled = on; }
 function addLog(text, cls) { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; $('log').appendChild(li); }

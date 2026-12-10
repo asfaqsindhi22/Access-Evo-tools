@@ -4,6 +4,11 @@
   <button aria-label="Access Button" class="access-button-header access-button-badgeDisabled" onclick="document.getElementById('menu').style.display='block'"></button>
   <div id="menu" style="display:none"><a href="#" onclick="document.getElementById('products').style.display='block';return false">Products</a>
     <div id="products" style="display:none"><a href="/pp.html" id="ppLink">People Planner</a> <a href="/cp.html" target="_blank">Care Planning</a></div></div>
+  <div id="myevo" role="dialog" aria-modal="true" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:99">
+    <div style="background:#fff;margin:60px;padding:20px"><h2>Set up your MyEvo</h2>
+      <button aria-label="Close" onclick="hidePopup()">&#x2715;</button>
+      <button onclick="hidePopup()">Skip for now</button>
+      <button onclick="window.addedSpaces=true;hidePopup()">Add Evo Spaces</button></div></div>
   <iframe id="workspace" style="width:1000px;height:500px;display:none"></iframe>
 </div>
 <script>
@@ -18,5 +23,9 @@ document.getElementById('ppLink').onclick = (e) => {
   if (PP_INLINE) { const w = document.getElementById('workspace'); w.style.display = 'block'; w.src = '/pp.html'; }
   else window.open('/pp.html', '_blank');
 };
+function hidePopup(){ document.getElementById('myevo').style.display='none'; }
+const POPUP = {{POPUP}};
+if (POPUP >= 0) { const t = setInterval(() => { if (localStorage.getItem('signedin')==='1') { clearInterval(t);
+  setTimeout(() => document.getElementById('myevo').style.display='block', POPUP*1000); } }, 100); }
 const AUTO = {{AUTO}}; if (AUTO >= 0) setTimeout(signIn, AUTO*1000);
 </script></body></html>

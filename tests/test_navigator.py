@@ -5,6 +5,7 @@ import openpyxl
 import pytest
 
 from lca import paths
+from lca.evo import selectors as sel
 from lca.evo import session as S
 from lca.evo.ems import export_ems
 from lca.evo.probe import probe
@@ -205,3 +206,48 @@ def test_probe_reports_launcher_menu_and_failed_step(fake, ctx, monkeypatch):
     pp = [s for s in res["steps"] if s["step"] == "people_planner"][0]
     assert pp["ok"] is False and pp["failed_at"] == "people_planner:menu_item"
     assert "after_people_planner" in res
+
+
+@pytest.mark.parametrize("delay", [0, 1.5])
+def test_myevo_popup_is_skipped_not_accepted(fake, ctx, tmp_path, delay):
+    """Access shows 'Set up your MyEvo' over the page after sign-in (seen on Ash's laptop, 10/12/2026).
+    The app must close it with 'Skip for now' or the close button, never 'Add Evo Spaces'."""
+    fake.popup = delay
+    S.wait_for_signin(ctx, timeout_s=20)
+    dest = tmp_path / "dl"
+    dest.mkdir()
+    out = export_ems(ctx, D, D, "All except Preston", dest)
+    assert out.exists()
+    home = S.signed_in_page(ctx)
+    assert home.evaluate("() => !window.addedSpaces")
+
+
+def test_people_planner_address_is_learned_then_opened_directly(fake, ctx, monkeypatch):
+    """Like Care Planning, People Planner opens straight from its address once the app has seen it."""
+    from lca import settings
+    S.wait_for_signin(ctx, timeout_s=20)
+    first = S.open_people_planner(ctx)            # menu route the first time
+    assert first.url.endswith("/pp.html")
+    assert settings.load_settings()["people_planner_url"] == fake.base + "/pp.html"
+    first.close() if hasattr(first, "close") else None
+    ctx._lca_pp = None
+    monkeypatch.setattr(sel, "PEOPLE_PLANNER", "No Such Product")   # the menu route would fail now
+    again = S.open_people_planner(ctx)
+    assert again.url == fake.base + "/pp.html"
+
+
+def test_wrong_saved_address_falls_back_to_menu(fake, ctx, monkeypatch):
+    from lca import settings
+    monkeypatch.setattr(sel, "PP_DIRECT_READY_MS", 3000)
+    settings.save_settings({"people_planner_url": fake.base + "/gone.html"})
+    S.wait_for_signin(ctx, timeout_s=20)
+    pp = S.open_people_planner(ctx)
+    assert pp.url.endswith("/pp.html")
+    assert settings.load_settings()["people_planner_url"] == fake.base + "/pp.html"
+
+
+def test_saved_address_keeps_no_query_string(fake, ctx):
+    from lca.evo.session import _address_to_save
+    assert _address_to_save("https://pp.accessacloud.com/app/Home.aspx?token=abc#x") == "https://pp.accessacloud.com/app/Home.aspx"
+    assert _address_to_save("https://evil.example.com/a") is None
+    assert _address_to_save("about:blank") is None
