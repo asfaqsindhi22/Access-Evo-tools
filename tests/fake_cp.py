@@ -110,9 +110,9 @@ def cases_page(cases):
 <script>
 const all = [...document.querySelectorAll('#casesTable tbody tr')];
 document.querySelector('#casesTable_filter input').addEventListener('input', ev => {{
-  const q = ev.target.value.toLowerCase();
+  const q = ev.target.value.toLowerCase().split(/\s+/).filter(Boolean);  // DataTables smart search
   setTimeout(() => {{ for (const tr of all) {{
-    const keep = tr.textContent.toLowerCase().includes(q);
+    const keep = q.every(w => tr.textContent.toLowerCase().includes(w));
     if (keep && !tr.parentNode) document.querySelector('#casesTable tbody').appendChild(tr);
     if (!keep && tr.parentNode) tr.remove();
   }} }}, 250);
