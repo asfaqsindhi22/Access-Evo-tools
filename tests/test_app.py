@@ -1,3 +1,4 @@
+import openpyxl
 import shutil
 import time
 
@@ -230,3 +231,31 @@ def test_people_planner_address_setting(client):
     assert client.get("/api/settings").json()["people_planner_url"] == "https://x.accessacloud.com/pp/Home.aspx"
     assert client.put("/api/settings", json={"people_planner_url": ""}).status_code == 200
     assert client.get("/api/settings").json()["people_planner_url"] is None
+
+
+def test_tracker_job_merges_attached_previous_reports(client, stub_nav, tmp_path):
+    from lca.tracker.run import run_tracker
+    from tests.test_tracker import _day, _history_dates
+    older = run_tracker(_day(tmp_path, "06/12/2026"), None, tmp_path / "old", None).out_path
+    ems = make_ems(tmp_path / "e.xlsx", TITLE, STANDARD_EMS)
+    with open(ems, "rb") as fh, open(older, "rb") as ph:
+        r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "All except Preston"},
+                        files=[("ems", ("e.xlsx", fh, "application/octet-stream")),
+                               ("prev", ("old.xlsx", ph, "application/octet-stream"))])
+    s = _wait(client, r.json()["job_id"])
+    assert s["state"] == "done", s
+    assert s["result"]["previous_reports_used"] == 1
+    assert _history_dates(s["result"]["out_path"]) == {"06/12", "08/12"}
+
+
+def test_tracker_job_refuses_a_file_that_is_not_a_tracker(client, stub_nav, tmp_path):
+    other = tmp_path / "x.xlsx"
+    wb = openpyxl.Workbook(); wb.save(other)
+    ems = make_ems(tmp_path / "e.xlsx", TITLE, STANDARD_EMS)
+    with open(ems, "rb") as fh, open(other, "rb") as ph:
+        r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "All except Preston"},
+                        files=[("ems", ("e.xlsx", fh, "application/octet-stream")),
+                               ("prev", ("x.xlsx", ph, "application/octet-stream"))])
+    s = _wait(client, r.json()["job_id"])
+    assert s["state"] == "failed"
+    assert "isn't a Visit Time Tracker report" in s["error"]

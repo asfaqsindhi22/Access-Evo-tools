@@ -90,7 +90,8 @@ def _start(fn, task, purpose, **kw):
 
 @app.post("/api/tracker")
 async def tracker(start: str = Form(...), end: str = Form(...), branch: str = Form(...),
-                  ems: UploadFile | None = File(None), fresh: str = Form("false")):
+                  ems: UploadFile | None = File(None), fresh: str = Form("false"),
+                  prev: list[UploadFile] | None = File(None)):
     try:
         s, e = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
     except ValueError:
@@ -98,10 +99,11 @@ async def tracker(start: str = Form(...), end: str = Form(...), branch: str = Fo
     if e < s:
         raise HTTPException(400, "The end date is before the start date.")
     data = await ems.read() if ems is not None and ems.filename else None
+    prev_data = [await f.read() for f in (prev or []) if f is not None and f.filename]
     # vtt.run is looked up at call time so tests can stub it.
     started = _start(lambda run, **k: vtt.run(run=run, **k), vtt.TASK, vtt.PURPOSE,
                      start=s, end=e, branch=branch, ems_bytes=data or None,
-                     fresh=fresh.lower() in ("1", "true", "on", "yes"))
+                     fresh=fresh.lower() in ("1", "true", "on", "yes"), prev_bytes=prev_data)
     settings.save_settings({"branch": branch})
     return started
 

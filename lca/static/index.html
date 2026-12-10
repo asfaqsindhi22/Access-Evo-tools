@@ -56,6 +56,11 @@
       <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="fresh"> Download fresh from Access</label>
     </div>
     <div class="row">
+      <label>Earlier tracker reports (optional, once)
+        <input type="file" id="prev" accept=".xlsx" multiple>
+        <small>Attach Visit_Time_Tracker_Report files made before. Their History is added, so Carer Progress and Client Watch cover those days. After this, each run carries the history on by itself.</small></label>
+    </div>
+    <div class="row">
       <button class="primary" id="run" onclick="runTracker()">Run</button>
       <a class="link" onclick="runProbe()">Check connection</a>
     </div>
@@ -162,6 +167,7 @@ async function runTracker() {
   fd.append('start', $('start').value); fd.append('end', $('end').value); fd.append('branch', $('branch').value);
   if ($('ems').files[0]) fd.append('ems', $('ems').files[0]);
   fd.append('fresh', $('fresh').checked ? 'true' : 'false');
+  for (const f of $('prev').files) fd.append('prev', f);
   startUI();
   const r = await api('/api/tracker', {method: 'POST', body: fd});
   if (!r.ok) { const e = await r.json(); addLog(detail(e), 'err'); busy(false); return; }

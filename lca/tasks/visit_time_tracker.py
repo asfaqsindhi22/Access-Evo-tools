@@ -9,7 +9,7 @@ from ..evo.ems import export_ems
 from ..evo.netlock import blocked
 from ..evo.session import close_session, open_session, prefetch_care_planning, pull_care_planning, wait_for_signin
 from ..jobs import UserFacingError
-from ..tracker.run import NoVisitsError, run_tracker
+from ..tracker.run import NoVisitsError, run_tracker, NotATrackerError, pick_previous
 
 TASK = "visit-time-tracker"
 PURPOSE = "Build the Visit Time Tracker from the EMS export and Care Planning notes"
@@ -24,7 +24,7 @@ DATA_KINDS = ("client names", "carer names", "visit times", "funder", "care note
 
 
 def run(run, start: dt.date, end: dt.date, branch: str, ems_bytes: bytes | None = None,
-        fresh: bool = False) -> dict:
+        fresh: bool = False, prev_bytes: list[bytes] = ()) -> dict:
     st = settings.load_settings()
     work: Path = run.work_dir
     saved = None if fresh else archive.saved(TASK, start, end)
@@ -76,12 +76,25 @@ def run(run, start: dt.date, end: dt.date, branch: str, ems_bytes: bytes | None 
         run.note_saved(f"EMS export and Care Planning notes kept in the local archive ({_dates(start, end)})")
 
     prev = st.get("last_tracker")
-    prev_path = Path(prev) if prev and Path(prev).exists() else None
+    last = Path(prev) if prev and Path(prev).exists() else None
+    uploads = []
+    for i, b in enumerate(prev_bytes or []):
+        p = work / f"previous_report_{i + 1}.xlsx"
+        p.write_bytes(b)
+        uploads.append(p)
+    try:
+        prev_path, history = pick_previous(uploads, last)
+    except NotATrackerError:
+        raise UserFacingError("One of the attached previous reports isn't a Visit Time Tracker report, "
+                              "so nothing was built. Attach only Visit_Time_Tracker_Report files.") from None
     if prev_path:
-        run.progress("Carrying over Settings and Reason Guide from your last tracker.")
+        run.progress("Carrying over Settings and Reason Guide from your last tracker."
+                     if prev_path == last else "Carrying over Settings and Reason Guide from the newest attached report.")
+    if uploads:
+        run.progress(f"Adding the History from {len(uploads)} attached report(s), so Carer Progress and Client Watch cover those days too.")
     run.progress("Building the workbook...")
     try:
-        r = run_tracker(ems_path, notes, paths.output_dir(OUT_FOLDER), prev_path)
+        r = run_tracker(ems_path, notes, paths.output_dir(OUT_FOLDER), prev_path, history)
     except NoVisitsError:
         raise UserFacingError(f"No visits found for {_dates(start, end)} on {branch}") from None
     settings.save_settings({"last_tracker": str(r.out_path)})
@@ -93,4 +106,5 @@ def run(run, start: dt.date, end: dt.date, branch: str, ems_bytes: bytes | None 
     out["out_path"] = str(r.out_path)
     out["file_name"] = r.out_path.name
     out["dates"] = _dates(start, end)
+    out["previous_reports_used"] = len(uploads)
     return out

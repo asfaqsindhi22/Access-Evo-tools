@@ -86,3 +86,44 @@ def test_output_locked_uses_suffix(tmp_path, monkeypatch):
     r = run_tracker(ems, cp, out, None)
     assert r.out_path.name == "Visit_Time_Tracker_Report_for_08-12-2026_(2).xlsx"
     assert r.renamed_because_locked is True
+
+
+def _day(tmp_path, ddmmyyyy):
+    rows = [dict(r, date=ddmmyyyy) for r in STANDARD_EMS]
+    title = f"EMS Analysis - Detail - {ddmmyyyy} to {ddmmyyyy}"
+    return make_ems(tmp_path / f"ems_{ddmmyyyy.replace('/', '')}.xlsx", title, rows)
+
+
+def _history_dates(path):
+    ws = openpyxl.load_workbook(path, read_only=True)["History - Carers"]
+    out = set()
+    for r in ws.iter_rows(min_row=2, max_col=1, values_only=True):
+        if r[0]:
+            out.add(r[0].date() if hasattr(r[0], "date") else r[0])
+    return {d.strftime("%d/%m") for d in out}
+
+
+def test_older_reports_add_their_history(tmp_path):
+    """Ash attaches earlier reports made outside the app: their History is merged in (no duplicates)."""
+    a = run_tracker(_day(tmp_path, "06/12/2026"), None, tmp_path / "a", None)
+    b = run_tracker(_day(tmp_path, "07/12/2026"), None, tmp_path / "b", None)
+    c = run_tracker(_day(tmp_path, "08/12/2026"), None, tmp_path / "c", b.out_path, history=[a.out_path, b.out_path])
+    assert _history_dates(c.out_path) == {"06/12", "07/12", "08/12"}
+
+
+def test_pick_previous_prefers_newest_report(tmp_path):
+    from lca.tracker.run import pick_previous
+    a = run_tracker(_day(tmp_path, "06/12/2026"), None, tmp_path / "a", None)
+    b = run_tracker(_day(tmp_path, "07/12/2026"), None, tmp_path / "b", None)
+    prev, hist = pick_previous([a.out_path, b.out_path], last=None)
+    assert prev == b.out_path and hist == [a.out_path]
+    prev, hist = pick_previous([a.out_path], last=b.out_path)
+    assert prev == b.out_path and hist == [a.out_path]
+
+
+def test_not_a_tracker_is_refused(tmp_path):
+    from lca.tracker.run import NotATrackerError, pick_previous
+    other = tmp_path / "x.xlsx"
+    wb = openpyxl.Workbook(); wb.active.title = "Sheet1"; wb.save(other)
+    with pytest.raises(NotATrackerError):
+        pick_previous([other], last=None)
