@@ -4,13 +4,16 @@ import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from tests import fake_cp
+
 ROOT = Path(__file__).parent / "fake_evo"
 
 
 class FakeEvo:
-    def __init__(self, ems_file: Path, cp_rows=None, auto_signin=0.0, pp_inline=False, popup=-1, home_delay=0, cp_direct_ok=True):
+    def __init__(self, ems_file: Path, cp_rows=None, auto_signin=0.0, pp_inline=False, popup=-1, home_delay=0, cp_direct_ok=True, cases=None):
         self.ems_file, self.cp_rows, self.auto_signin, self.pp_inline, self.popup = ems_file, cp_rows or [], auto_signin, pp_inline, popup
         self.home_delay, self.cp_direct_ok = home_delay, cp_direct_ok
+        self.cases, self.key_contacts, self.submissions, self.reject_submit = cases or [], {}, 0, False
         outer = self
 
         class H(SimpleHTTPRequestHandler):
@@ -30,6 +33,9 @@ class FakeEvo:
                 self.wfile.write(body)
 
             def do_GET(self):
+                cp = fake_cp.route_get(outer, self.path)
+                if cp is not None:
+                    return self._send(cp.encode(), "text/html; charset=utf-8")
                 if self.path in ("/", "/index.html"):
                     html = (ROOT / "index.html").read_text().replace("{{AUTO}}", str(outer.auto_signin)).replace("{{PP_INLINE}}", "true" if outer.pp_inline else "false").replace("{{POPUP}}", str(outer.popup)).replace("{{HOME_DELAY}}", str(outer.home_delay))
                     return self._send(html.encode(), "text/html")
@@ -48,7 +54,17 @@ class FakeEvo:
 
             def do_POST(self):
                 n = int(self.headers.get("Content-Length") or 0)
-                self.rfile.read(n)
+                body = self.rfile.read(n)
+                if self.path == "/submit_form":
+                    outer.submissions += 1
+                    case_id, rows = fake_cp.parse_submit(body)
+                    if outer.reject_submit:
+                        html = fake_cp.form_page(case_id, rows, "/submit_form").replace("<body>", "<body><div class='alert'>Error</div>", 1)
+                        return self._send(html.encode(), "text/html; charset=utf-8")
+                    outer.key_contacts[case_id] = rows
+                    self.send_response(303)
+                    self.send_header("Location", f"/case_data_group?caseId={case_id}&serviceDataGroupId=3140")
+                    self.end_headers(); return
                 if self.path == "/export":
                     return self._send(outer.ems_file.read_bytes(),
                                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
