@@ -66,8 +66,15 @@ def still_signed_in(ctx) -> bool:
         if p.url.startswith(sel.start_url()):
             try:
                 p.reload()
-                p.wait_for_timeout(1500)
-                return _is_signed_in(p)
+                # the dashboard can take many seconds to draw the Access Button after a reload
+                deadline = time.monotonic() + sel.SIGNIN_RECHECK_S
+                while time.monotonic() < deadline:
+                    if _is_signed_in(p):
+                        return True
+                    if _shows_signin_form(p):
+                        return False
+                    p.wait_for_timeout(500)
+                return False
             except PlaywrightError:
                 return False
     return False
@@ -78,9 +85,27 @@ def nav_failure(ctx, step: str) -> Exception:
     return SignInTimeout() if not still_signed_in(ctx) else NavigationError(step)
 
 
-def _is_signed_in(page) -> bool:
+def _shows_signin_form(page) -> bool:
     try:
-        return page.url.startswith(sel.start_url()) and page.locator(sel.LAUNCHER).first.is_visible()
+        return page.locator("input[type=password]").first.is_visible()
+    except PlaywrightError:
+        return False
+
+
+def _is_signed_in(page) -> bool:
+    """On the Access home page with the Access Button there. An open launcher menu or pop-up can
+    hide the button, so 'there but hidden' also counts, unless a sign-in form is showing."""
+    try:
+        if not page.url.startswith(sel.start_url()):
+            return False
+        launcher = page.locator(sel.LAUNCHER).first
+        if launcher.is_visible():
+            return True
+        return launcher.count() > 0 and page.locator("#home, body").first.is_visible() and not _shows_signin_form(page) \
+            and page.evaluate("(s) => { const b = document.querySelector(s); if (!b) return false; "
+                              "for (let e = b.parentElement; e; e = e.parentElement) "
+                              "{ if (getComputedStyle(e).display === 'none') return false; } return true; }",
+                              sel.LAUNCHER.split(",")[0].strip())
     except PlaywrightError:
         return False
 
@@ -196,10 +221,35 @@ def _click_launcher(page) -> None:
                 raise
 
 
-def _choose_from_menu(page, label: str, then_click: bool = True) -> None:
-    """Access Button > (Products) > label. A pop-up (e.g. "Set up your MyEvo") can appear at any
-    moment after sign-in and cover the menu, so work in short steps: close pop-ups, open the
-    menu, look for the item, and go round again until sel.MENU_TOTAL_S is used up."""
+def _visible_in_frames(page, text: str):
+    """The first visible element with exactly this text, on the page or inside any of its frames:
+    the Access Button's product menu lives in its own frame (button-app...accessacloud.com/products)."""
+    frames = [page.main_frame] + [f for f in page.frames if f is not page.main_frame]
+    for exact in (True, False):
+        for f in frames:
+            try:
+                loc = f.get_by_text(text, exact=exact)
+                for i in range(min(loc.count(), 5)):
+                    if loc.nth(i).is_visible():
+                        return loc.nth(i)
+            except PlaywrightError:
+                continue
+    return None
+
+
+def _wait_visible_in_frames(page, text: str, timeout_ms: int):
+    deadline = time.monotonic() + timeout_ms / 1000
+    while True:
+        loc = _visible_in_frames(page, text)
+        if loc is not None or time.monotonic() >= deadline:
+            return loc
+        page.wait_for_timeout(250)
+
+
+def _choose_from_menu(page, label: str, then_click: bool = True, before_click=None) -> None:
+    """Access Button > (Products) > label, looking inside the menu's own frame too. A pop-up
+    (e.g. "Set up your MyEvo") can appear at any moment after sign-in, so work in short steps:
+    close pop-ups, open the menu, look for the item, and go round again until MENU_TOTAL_S."""
     deadline = time.monotonic() + sel.MENU_TOTAL_S
     first = True
     while True:
@@ -211,15 +261,21 @@ def _choose_from_menu(page, label: str, then_click: bool = True) -> None:
         first = False
         dismiss_popups(page)
         try:
-            page.locator(sel.LAUNCHER).first.click(timeout=sel.MENU_STEP_MS)
-            try:
-                page.get_by_text(sel.MENU_PRODUCTS, exact=True).first.click(timeout=sel.MENU_STEP_MS)
-            except PlaywrightError:
-                pass  # no "Products" heading in this Access, or a pop-up is in the way
-            item = page.get_by_text(label, exact=True).first
-            item.wait_for(state="visible", timeout=sel.MENU_STEP_MS)
+            item = _visible_in_frames(page, label)  # menu may already be open
+            if item is None:
+                page.locator(sel.LAUNCHER).first.click(timeout=sel.MENU_STEP_MS)
+                item = _wait_visible_in_frames(page, label, sel.MENU_STEP_MS)
+            if item is None:
+                products = _visible_in_frames(page, sel.MENU_PRODUCTS)
+                if products is not None:
+                    products.click(timeout=sel.MENU_STEP_MS)
+                    item = _wait_visible_in_frames(page, label, sel.MENU_STEP_MS)
+            if item is None:
+                raise PlaywrightError(f"menu item not found")
             if then_click:
                 dismiss_popups(page)
+                if before_click is not None:
+                    before_click()
                 item.click(timeout=sel.MENU_STEP_MS)
             return
         except PlaywrightError:
@@ -282,10 +338,15 @@ def open_people_planner(ctx):
     step = "people_planner:launcher"
     try:
         step = "people_planner:menu_item"
-        pages_before = set(ctx.pages)
-        frames_before = {f: f.url for f in home.frames}
+        before = {}
+
+        def snapshot():  # taken with the menu open, just before the click
+            before["pages"] = set(ctx.pages)
+            before["frames"] = {f: f.url for f in home.frames}
+
         # the click happens inside the retry loop: a pop-up can cover the item at the last moment
-        _choose_from_menu(home, sel.PEOPLE_PLANNER, then_click=True)
+        _choose_from_menu(home, sel.PEOPLE_PLANNER, then_click=True, before_click=snapshot)
+        pages_before, frames_before = before["pages"], before["frames"]
         step = "people_planner:open"
         deadline = time.monotonic() + sel.PP_OPEN_TIMEOUT_S
         pp = None
@@ -297,7 +358,8 @@ def open_people_planner(ctx):
                 break
             # a new iframe, or the workspace iframe that already existed moving to People Planner
             new_frames = [f for f in home.frames if f is not home.main_frame
-                          and f.url not in ("", "about:blank") and frames_before.get(f) != f.url]
+                          and f.url not in ("", "about:blank") and frames_before.get(f) != f.url
+                          and not any(m in f.url for m in sel.NOT_PRODUCT_FRAMES)]
             if new_frames:
                 pp = new_frames[-1]
                 pp.wait_for_load_state()

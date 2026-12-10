@@ -30,6 +30,9 @@ PP_OPEN_TIMEOUT_S = 30
 PP_DIRECT_READY_MS = 20000         # saved address: People Planner's menu must show within 20 s
 MENU_CLICK_TIMEOUT_MS = 10000       # a wrong guess fails in 10 s, not the 30 s default
 MENU_STEP_MS = 2000                 # each menu step is short, so a pop-up costs ~2 s, not a full timeout
+SIGNIN_RECHECK_S = 20               # after a failed step: how long the reloaded dashboard may take
+# Frames on the Access page that are never People Planner itself (seen in the probe, 10/12/2026)
+NOT_PRODUCT_FRAMES = ("button-app.", "/identity/", "identity.accessacloud.com", "sessioniframe", "checksession")
 MENU_TOTAL_S = 20                   # give up on the menu route after this
 
 # People Planner: Monitoring > Visit (hover) > EMS > Analysis

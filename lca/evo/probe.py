@@ -9,7 +9,7 @@ from playwright.sync_api import Error as PlaywrightError
 from . import selectors as sel
 from .care_planning import FETCH_JS, visits_query_url
 from .care_planning import FIELD_MAP, field
-from .session import _click_launcher, dismiss_popups
+from .session import _click_launcher, _visible_in_frames, dismiss_popups
 from .session import NavigationError, open_care_planning, prefetch_care_planning, open_ems_analysis, open_people_planner, signed_in_page
 
 HOME_JS = """() => Array.from(document.querySelectorAll('button,a,[role],[aria-label]')).slice(0, 150).map(e => ({
@@ -76,13 +76,26 @@ def probe(ctx) -> dict:
         page = signed_in_page(ctx)
         res["popup_closed_with"] = dismiss_popups(page)
         _click_launcher(page)
-        page.wait_for_timeout(800)
-        try:
-            page.get_by_text(sel.MENU_PRODUCTS, exact=True).first.click(timeout=1500)
-            page.wait_for_timeout(500)
-        except PlaywrightError:
-            pass
-        res["launcher_menu"] = page.evaluate(MENU_JS)
+        page.wait_for_timeout(1500)
+        products = _visible_in_frames(page, sel.MENU_PRODUCTS)
+        if products is not None:
+            try:
+                products.click(timeout=1500)
+                page.wait_for_timeout(800)
+            except PlaywrightError:
+                pass
+        # the product menu lives in its own frame: read every frame, keep short labels only
+        items, frames = [], []
+        for f in page.frames:
+            try:
+                got = f.evaluate(MENU_JS)
+            except PlaywrightError:
+                continue
+            if f is not page.main_frame and got:
+                frames.append(_clean_url(f.url))
+            items += [t for t in got if t not in items]
+        res["launcher_menu"] = items[:120]
+        res["launcher_menu_frames"] = frames
         page.keyboard.press("Escape")
         page.wait_for_timeout(300)
         return True

@@ -251,3 +251,19 @@ def test_saved_address_keeps_no_query_string(fake, ctx):
     assert _address_to_save("https://pp.accessacloud.com/app/Home.aspx?token=abc#x") == "https://pp.accessacloud.com/app/Home.aspx"
     assert _address_to_save("https://evil.example.com/a") is None
     assert _address_to_save("about:blank") is None
+
+
+def test_slow_dashboard_is_not_called_signed_out(fake, ctx):
+    """After a reload the real dashboard takes seconds to draw the Access Button (probe 10/12/2026):
+    that must not be reported as 'signed out'."""
+    S.wait_for_signin(ctx, timeout_s=20)
+    fake.auto_signin = -1   # stay signed in; no instant re-draw
+    fake.home_delay = 4
+    assert S.still_signed_in(ctx) is True
+
+
+def test_signed_out_page_is_still_detected(fake, ctx):
+    S.wait_for_signin(ctx, timeout_s=20)
+    fake.auto_signin = -1
+    S.signed_in_page(ctx).evaluate("localStorage.removeItem('signedin')")
+    assert S.still_signed_in(ctx) is False

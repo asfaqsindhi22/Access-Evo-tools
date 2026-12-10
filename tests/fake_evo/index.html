@@ -1,9 +1,10 @@
 <!doctype html><html><head><title>Fake Access</title></head><body>
 <div id="signin" style="display:none"><input type="password" name="pw"><button id="fake-signin" onclick="signIn()">Sign in</button></div>
 <div id="home" style="display:none">
-  <button aria-label="Access Button" class="access-button-header access-button-badgeDisabled" onclick="document.getElementById('menu').style.display='block'"></button>
-  <div id="menu" style="display:none"><a href="#" onclick="document.getElementById('products').style.display='block';return false">Products</a>
-    <div id="products" style="display:none"><a href="/pp.html" id="ppLink">People Planner</a> <a href="/cp.html" target="_blank">Care Planning</a></div></div>
+  <button aria-label="Access Button" class="access-button-header access-button-badgeDisabled" onclick="openMenu()"></button>
+  <div><span>Evo Feed</span> <span>Evo Copilot</span></div>
+  <!-- Like the real Access (probe 10/12/2026): the product menu lives in its own frame -->
+  <iframe id="menu" src="/button-app.html" style="display:none;width:400px;height:200px"></iframe>
   <div id="myevo" role="dialog" aria-modal="true" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:99">
     <div style="background:#fff;margin:60px;padding:20px"><h2>Set up your MyEvo</h2>
       <button aria-label="Close" onclick="hidePopup()">&#x2715;</button>
@@ -16,13 +17,16 @@ function signIn(){ localStorage.setItem('signedin','1'); show(); }
 function show(){ const s = localStorage.getItem('signedin')==='1';
   document.getElementById('signin').style.display = s?'none':'block';
   document.getElementById('home').style.display = s?'block':'none'; }
-show();
+const HOME_DELAY = {{HOME_DELAY}};   // the real dashboard can take seconds to draw after a reload
+if (HOME_DELAY > 0 && localStorage.getItem('signedin')==='1') setTimeout(show, HOME_DELAY*1000); else show();
 const PP_INLINE = {{PP_INLINE}};
-document.getElementById('ppLink').onclick = (e) => {
-  e.preventDefault();
+function openMenu(){ document.getElementById('menu').style.display='block'; }
+function openProduct(name){
+  document.getElementById('menu').style.display='none';
+  if (name === 'cp') { window.open('/cp.html', '_blank'); return; }
   if (PP_INLINE) { const w = document.getElementById('workspace'); w.style.display = 'block'; w.src = '/pp.html'; }
   else window.open('/pp.html', '_blank');
-};
+}
 function hidePopup(){ document.getElementById('myevo').style.display='none'; }
 const POPUP = {{POPUP}};
 if (POPUP >= 0) { const t = setInterval(() => { if (localStorage.getItem('signedin')==='1') { clearInterval(t);
