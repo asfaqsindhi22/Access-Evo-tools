@@ -6,6 +6,8 @@ import uuid
 
 from .cp.case import CaseNotFound
 from .cp.formfill import FormNotSaved
+from playwright.sync_api import Error as PlaywrightError
+
 from .evo.session import BrowserClosed, NavigationError, SignInTimeout
 from .privacy import TaskRun
 
@@ -42,6 +44,10 @@ def friendly(exc: BaseException, work_folder_empty: bool = True) -> str:
     for cls, msg in FRIENDLY.items():
         if isinstance(exc, cls):
             return msg
+    if isinstance(exc, PlaywrightError):
+        return ("The Access window stopped responding part-way (a page changed or closed while the app was "
+                "reading it). Nothing was saved in Access. Please run again; if it happens twice, click "
+                "'Check connection' and send the result to Claude.")
     if not work_folder_empty:
         return (f"Something went wrong ({type(exc).__name__}). Some temporary files could not be deleted; "
                 "they will be removed at the next run.")

@@ -1,7 +1,7 @@
 ; One-click installer for Local Care Assistant. Per-user install: no admin rights needed.
 #define AppVersion GetEnv("LCA_VERSION")
 #if AppVersion == ""
-  #define AppVersion "0.2.1"
+  #define AppVersion "0.2.2"
 #endif
 
 [Setup]
@@ -44,15 +44,20 @@ Type: filesandordirs; Name: "{localappdata}\LocalCareAssistant\clients"
 Type: filesandordirs; Name: "{app}"
 
 [Code]
-// Stop a running copy (a windowless pythonw from this install) before updating or uninstalling.
+// Stop a running copy before updating or uninstalling: every process started from this install
+// (pythonw, python, the browser driver, the browser), then wait until they have really exited so
+// their files (python3.dll) are no longer locked.
 procedure StopRunningApp();
 var
   Code: Integer;
   Dir: String;
 begin
-  Dir := ExpandConstant('{localappdata}\Programs\LocalCareAssistant\*');
+  Dir := ExpandConstant('{localappdata}\Programs\LocalCareAssistant\');
   Exec('powershell.exe',
-    '-NoProfile -Command "Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like ''' + Dir + ''' } | Stop-Process -Force"',
+    '-NoProfile -Command "$d = ''' + Dir + '''; ' +
+    '$p = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d, [System.StringComparison]::OrdinalIgnoreCase) }); ' +
+    'if ($p.Count) { $p | Stop-Process -Force -ErrorAction SilentlyContinue; ' +
+    '$p | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 1500 }"',
     '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 

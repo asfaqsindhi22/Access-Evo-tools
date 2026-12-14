@@ -12,7 +12,7 @@ from .. import paths
 from . import netlock
 from . import selectors as sel
 from .. import settings
-from .care_planning import fetch_all, rows_to_csv
+from .care_planning import CarePlanningError, fetch_all, rows_to_csv
 
 
 class SignInTimeout(Exception):
@@ -538,7 +538,18 @@ def open_care_planning(ctx, timeout_s: int = 120):
     raise SignInTimeout()
 
 
+CP_READ_TRIES = 4
+
+
 def pull_care_planning(ctx, start: dt.date, end: dt.date, dest_csv: Path) -> int:
-    page = open_care_planning(ctx)
-    rows = fetch_all(page, start, end)
-    return rows_to_csv(rows, dest_csv)
+    # Care Planning can reload itself just after signing in through Access ("execution context
+    # was destroyed"): find the signed-in page again and retry rather than fail.
+    for attempt in range(CP_READ_TRIES):
+        page = open_care_planning(ctx)
+        try:
+            rows = fetch_all(page, start, end)
+            return rows_to_csv(rows, dest_csv)
+        except PlaywrightError:
+            if attempt == CP_READ_TRIES - 1:
+                raise CarePlanningError("Care Planning page kept changing") from None
+            _pause(ctx, 2000)

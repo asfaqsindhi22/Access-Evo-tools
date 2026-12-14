@@ -38,3 +38,12 @@ def test_uninstall_removes_clients():
     iss = (ROOT / "installer" / "LocalCareAssistant.iss").read_text()
     section = iss.split("[UninstallDelete]")[1].split("\n[")[0]
     assert "LocalCareAssistant\\clients" in section
+
+
+def test_update_stops_every_process_from_the_app_folder_and_waits():
+    """Ash's update failed with 'DeleteFile failed; code 5' on python3.dll (14/12/2026): a process
+    from the old install still held it. Stop all of them, not only pythonw, and wait for them to exit."""
+    iss = (ROOT / "installer" / "LocalCareAssistant.iss").read_text()
+    code = iss.split("[Code]")[1]
+    assert "Get-Process pythonw" not in code
+    assert "Wait-Process" in code and "StartsWith" in code

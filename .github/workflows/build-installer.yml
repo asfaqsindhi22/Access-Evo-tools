@@ -57,8 +57,13 @@ jobs:
           }
           $log = Join-Path $env:LOCALAPPDATA "LocalCareAssistant\logs\app.log"
           if (-not $ok) { if (Test-Path $log) { Get-Content $log }; throw "app did not start from the shortcut" }
-          Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$($j.port)/api/quit" -Headers @{"X-LCA-Token" = $j.token} -NoProxy
-          Start-Sleep -Seconds 3
+          # Update over the running app, as Ash does (python3.dll was locked: 'DeleteFile failed; code 5').
+          $u = Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/CURRENTUSER","/SUPPRESSMSGBOXES","/NORESTART","/LOG=upd.log" -Wait -PassThru
+          if ($u.ExitCode -ne 0) { Get-Content upd.log -Tail 40; throw "update over the running app failed ($($u.ExitCode))" }
+          $left = @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) })
+          if ($left.Count) { throw "app still running after the update" }
+          & (Join-Path $dir "python\python.exe") -m lca --selftest
+          if ($LASTEXITCODE -ne 0) { throw "selftest failed after the update" }
           Start-Process (Join-Path $dir "unins000.exe") -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
 
       - uses: actions/upload-artifact@v4
