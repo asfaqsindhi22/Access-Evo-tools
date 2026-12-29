@@ -9,7 +9,7 @@ import socket
 import sys
 import threading
 import urllib.request
-import webbrowser
+from .open_page import open_page
 
 HOST = "127.0.0.1"
 
@@ -95,7 +95,7 @@ def _main(argv=None) -> int:
         return selftest()
     running = find_running()
     if running:  # never purge here: the running copy may be mid-run
-        webbrowser.open(running)
+        open_page(running)
         return 0
     startup_cleanup()
     import uvicorn
@@ -106,7 +106,7 @@ def _main(argv=None) -> int:
                                            access_log=False, log_config=None))
     appmod.on_quit(lambda: setattr(server, "should_exit", True))
     write_instance(port, token)
-    threading.Timer(1.0, lambda: webbrowser.open(f"http://{HOST}:{port}/?t={token}")).start()
+    threading.Timer(1.0, lambda: open_page(f"http://{HOST}:{port}/?t={token}")).start()
     try:
         server.run()
     finally:
