@@ -57,3 +57,9 @@ def test_allow_takes_effect_without_a_new_run():
     r2 = _Route("https://cdn.example.net/app.js")
     ctx.handler(r2)
     assert r2.done == "continue"
+
+
+def test_access_evo_site_is_allowed():
+    """Blocked on Ash's laptop, so Access Evo showed "We couldn't load Access Evo" (29/12/2026)."""
+    assert netlock.is_allowed("access-evo.com") and netlock.is_allowed("api.access-evo.com")
+    assert not netlock.is_allowed("notaccess-evo.com")

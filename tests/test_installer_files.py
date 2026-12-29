@@ -47,3 +47,9 @@ def test_update_stops_every_process_from_the_app_folder_and_waits():
     code = iss.split("[Code]")[1]
     assert "Get-Process pythonw" not in code
     assert "Wait-Process" in code and "StartsWith" in code
+
+
+def test_uninstall_removes_learned_reasons():
+    iss = (ROOT / "installer" / "LocalCareAssistant.iss").read_text()
+    section = iss.split("[UninstallDelete]")[1].split("\n[")[0]
+    assert "LocalCareAssistant\\reason_lessons.json" in section

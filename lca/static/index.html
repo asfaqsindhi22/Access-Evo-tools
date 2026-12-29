@@ -37,6 +37,10 @@
   td.n { text-align:right; font-variant-numeric:tabular-nums; width:90px; }
   pre { background:var(--bg); padding:10px; border-radius:6px; max-height:260px; overflow:auto; font-size:12px; }
   .muted { color:var(--muted); font-size:13px; }
+  .fix { border-top:1px solid var(--line); padding:12px 0; }
+  .fix .note { background:var(--bg); padding:8px 10px; border-radius:6px; margin:6px 0; white-space:pre-wrap; }
+  .fix input[type=text] { width:100%; }
+  .fix label.wide { flex:1 1 320px; }
   a.link { color:var(--navy); cursor:pointer; text-decoration:underline; font-size:13px; }
 </style>
 </head>
@@ -112,6 +116,26 @@
     <div id="result"></div>
   </section>
 
+  <section class="card" id="fixCard" hidden>
+    <h2>Check the reasons</h2>
+    <p class="muted">Short calls with no reason found come first. If the note does give a reason, keep only the words that show it,
+      choose the reason and click Teach. The app then recognises similar notes in every later report. What it learns stays on this laptop.
+      The client's and carer's names are taken out; please delete any other names from the words.</p>
+    <p><label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="fixAll" onchange="drawFixes()">
+      <span>Also show calls where a reason was found, to correct wrong ones</span></label></p>
+    <div id="fixes"></div>
+    <p id="rebuildBox" hidden><button class="primary" id="rebuildBtn" onclick="rebuild()">Rebuild this report</button>
+      <span class="muted">Uses the files already on this laptop, with what you have just taught it.</span></p>
+  </section>
+
+  <section class="card">
+    <details ontoggle="if (this.open) loadLessons()">
+      <summary>Reasons the app has learned</summary>
+      <p class="muted" id="lessonsMsg"></p>
+      <table id="lessons"></table>
+    </details>
+  </section>
+
   <section class="card">
     <details>
       <summary>People Planner address (optional)</summary>
@@ -150,7 +174,7 @@ async function loadSettings() {
 }
 let workTimer = null;
 function busy(on) {
-  $('run').disabled = on; if ($('kcRun')) $('kcRun').disabled = on;
+  $('run').disabled = on; $('rebuildBtn').disabled = on; if ($('kcRun')) $('kcRun').disabled = on;
   $('working').hidden = !on; clearInterval(workTimer);
   if (on) {
     const t0 = Date.now();
@@ -200,7 +224,7 @@ function showBlocked(hosts) {
     td2.appendChild(b); tr.append(td, td2); $('blocked').appendChild(tr);
   }
 }
-function startUI() { shownBlocked = null; $('log').innerHTML = ''; $('progressCard').hidden = false; $('resultCard').hidden = true; busy(true); }
+function startUI() { shownBlocked = null; $('log').innerHTML = ''; $('progressCard').hidden = false; $('resultCard').hidden = true; $('fixCard').hidden = true; busy(true); }
 
 async function runTracker() {
   if (!$('start').value || !$('end').value) { alert('Pick the dates first.'); return; }
@@ -228,7 +252,72 @@ function showTracker(res) {
   }
   html += `<p>Saved as <b>${escapeHtml(res.file_name)}</b></p><button onclick="openFolder()">Open folder</button>`;
   $('result').innerHTML = html; $('resultCard').hidden = false;
+  lastRun = res; $('rebuildBox').hidden = true; $('fixAll').checked = false;
+  $('fixCard').hidden = !(res.review || []).length; drawFixes();
 }
+
+let lastRun = null;
+const NO_REASON = 'No reason found in notes', NEW_REASON = '+ New reason…';
+function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+function labelled(text, input, cls) { const l = el('label', text, cls); l.appendChild(input); return l; }
+function drawFixes() {
+  const box = $('fixes'); box.innerHTML = '';
+  const items = lastRun.review.filter(i => !i.taught && ($('fixAll').checked || i.reason === NO_REASON));
+  if (!items.length) box.appendChild(el('p', 'Nothing left to check here.', 'muted'));
+  for (const i of items) box.appendChild(fixRow(i));
+}
+function fixRow(i) {
+  const d = el('div', null, 'fix');
+  d.appendChild(el('b', `${i.date} ${i.time}, client ${i.client}, carer ${i.carer}, stayed ${i.stayed} of ${i.planned} min`));
+  d.appendChild(el('div', i.note, 'note'));
+  d.appendChild(el('div', 'Now: ' + i.reason + (i.guess ? '. Looks a bit like: ' + i.guess : ''), 'muted'));
+  const words = el('input'); words.type = 'text'; words.value = i.words; words.autocomplete = 'off';
+  const sel = el('select');
+  for (const c of ['Choose the reason', ...lastRun.categories.filter(c => c !== i.reason), NEW_REASON]) sel.appendChild(el('option', c));
+  if (i.guess) sel.value = i.guess;
+  const name = el('input'); name.type = 'text'; name.autocomplete = 'off';
+  const valid = el('select');
+  for (const v of ['Check', 'Yes', 'No']) valid.appendChild(el('option', v));
+  const nl = labelled('Name of the new reason', name), vl = labelled('Valid reason?', valid);
+  const sync = () => { nl.hidden = vl.hidden = sel.value !== NEW_REASON; nl.style.display = vl.style.display = nl.hidden ? 'none' : ''; };
+  sel.onchange = sync; sync();
+  const b = el('button', 'Teach'); b.type = 'button'; const msg = el('span', '', 'err');
+  b.onclick = async () => {
+    if (sel.selectedIndex === 0) { msg.textContent = 'Choose the reason first.'; return; }
+    const isNew = sel.value === NEW_REASON; const reason = isNew ? name.value.trim() : sel.value;
+    if (!reason) { msg.textContent = 'Type a name for the new reason.'; return; }
+    b.disabled = true;
+    const r = await api('/api/reasons', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id: i.id, phrase: words.value, reason, valid: isNew ? valid.value : ''})});
+    const j = await r.json(); b.disabled = false;
+    if (!r.ok) { msg.textContent = detail(j); return; }
+    i.taught = true; if (!lastRun.categories.includes(reason)) lastRun.categories.push(reason);
+    showLessons(j.lessons); $('rebuildBox').hidden = false;
+    d.innerHTML = ''; d.appendChild(el('span', 'Learned: ' + reason, 'done'));
+  };
+  const row = el('div', null, 'row'); row.style.marginTop = '8px';
+  row.append(labelled('Words that show the reason', words, 'wide'), labelled('Reason', sel), nl, vl, b, msg);
+  d.appendChild(row); return d;
+}
+async function rebuild() {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(lastRun.rebuild)) fd.append(k, v);
+  startUI();
+  const r = await api('/api/tracker', {method: 'POST', body: fd});
+  if (!r.ok) { const e = await r.json(); addLog(detail(e), 'err'); busy(false); return; }
+  poll((await r.json()).job_id, showTracker);
+}
+function showLessons(list) {
+  $('lessonsMsg').textContent = list.length ? 'Remove any that turn out wrong. Changes apply from the next report.' : 'Nothing learned yet.';
+  $('lessons').innerHTML = '';
+  for (const x of list) {
+    const tr = el('tr'); tr.append(el('td', x.phrase), el('td', x.reason));
+    const td = el('td', null, 'n'), b = el('button', 'Remove'); b.type = 'button';
+    b.onclick = async () => showLessons((await (await api('/api/reasons/' + x.id, {method: 'DELETE'})).json()).lessons);
+    td.appendChild(b); tr.appendChild(td); $('lessons').appendChild(tr);
+  }
+}
+async function loadLessons() { showLessons((await (await api('/api/reasons')).json()).lessons); }
 
 async function runProbe() {
   startUI();

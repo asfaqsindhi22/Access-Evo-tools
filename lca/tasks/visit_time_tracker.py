@@ -107,5 +107,6 @@ def run(run, start: dt.date, end: dt.date, branch: str, ems_bytes: bytes | None 
     out["out_path"] = str(r.out_path)
     out["file_name"] = r.out_path.name
     out["dates"] = _dates(start, end)
+    out["rebuild"] = {"start": start.isoformat(), "end": end.isoformat(), "branch": branch}
     out["previous_reports_used"] = len(uploads)
     return out

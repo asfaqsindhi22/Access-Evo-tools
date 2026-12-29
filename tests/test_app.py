@@ -369,3 +369,40 @@ def test_blocked_sites_show_while_waiting_for_signin(client, stub_nav, monkeypat
     finally:
         gate.set()
         _wait(client, job_id)
+
+
+def _tracker_result(client, tmp_path):
+    ems = make_ems(tmp_path / "ems.xlsx", TITLE, STANDARD_EMS)
+    with open(ems, "rb") as fh:
+        r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "All except Preston"},
+                        files={"ems": ("ems.xlsx", fh.read())})
+    job_id = r.json()["job_id"]
+    return job_id, _wait(client, job_id)["result"]
+
+
+def test_teach_a_reason_then_rebuild_uses_it(client, stub_nav, tmp_path):
+    job_id, res = _tracker_result(client, tmp_path)
+    item = res["review"][0]
+    assert "names" not in item                     # the page gets initials only
+    assert "No reason found in notes" in res["categories"]
+    r = client.post("/api/reasons", json={"id": item["id"], "phrase": item["words"] + " with extra words",
+                                          "reason": "Power cut / no water", "valid": "Check"})
+    assert r.status_code == 200, r.text
+    lessons = client.get("/api/reasons").json()["lessons"]
+    assert [x["reason"] for x in lessons] == ["Power cut / no water"]
+    assert lessons[0]["wrong"] == item["reason"]
+    assert client.delete("/api/reasons/" + lessons[0]["id"]).json()["lessons"] == []
+
+
+def test_teaching_matches_an_existing_reason_whatever_the_capitals(client, stub_nav, tmp_path):
+    job_id, res = _tracker_result(client, tmp_path)
+    client.post("/api/reasons", json={"id": res["review"][0]["id"],
+                                      "phrase": "wanted to watch her programme", "reason": "SERVICE USER REFUSED CARE"})
+    assert client.get("/api/reasons").json()["lessons"][0]["reason"] == "Service user refused care"
+
+
+def test_teaching_refuses_too_few_words_and_old_jobs(client, stub_nav, tmp_path):
+    job_id, res = _tracker_result(client, tmp_path)
+    i = res["review"][0]["id"]
+    assert client.post("/api/reasons", json={"id": i, "phrase": "she was", "reason": "x"}).status_code == 400
+    assert client.post("/api/reasons", json={"id": "nope", "phrase": "watch her programme", "reason": "x"}).status_code == 404

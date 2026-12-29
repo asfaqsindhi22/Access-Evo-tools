@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import reasons as rs
 from .vendor import build_tracker as bt
 
 MISSING_LOGS = {"No book-off", "No book-on", "No electronic log"}
@@ -30,6 +31,8 @@ class TrackerResult:
     reasons: dict = field(default_factory=dict)
     cp_matched: int = 0
     renamed_because_locked: bool = False
+    review: list = field(default_factory=list)
+    categories: list = field(default_factory=list)
 
 
 def report_filename(ems_title: str) -> str:
@@ -118,11 +121,14 @@ def run_tracker(ems_path: Path, cp_csv: Path | None, out_dir: Path, prev_tracker
     out_path, renamed = _free_path(out_dir, report_filename(title))
 
     captured = []
+    categories = []
     original = bt.process
+    lessons = rs.load_lessons()
 
-    def capturing(*a, **k):
-        result = original(*a, **k)
+    def capturing(visits, cp, st, guide):
+        result = rs.process(original, visits, cp, st, guide, lessons)
         captured.append(result)
+        categories[:] = [g[0] for g in guide] + [rs.NONE]
         return result
 
     bt.process = capturing
@@ -145,4 +151,6 @@ def run_tracker(ems_path: Path, cp_csv: Path | None, out_dir: Path, prev_tracker
         reasons=dict(collections.Counter(v.get("reason", "") for v in below)),
         cp_matched=info.get("matched", 0),
         renamed_because_locked=renamed,
+        review=rs.review_list(vs, lessons),
+        categories=categories,
     )

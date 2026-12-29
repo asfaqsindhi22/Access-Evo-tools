@@ -9,6 +9,8 @@ from .. import settings
 
 DEFAULT_SUFFIXES = {
     "accessacloud.com", "mobizio.com",  # Access Evo, Care Planning
+    # Access Evo's own pages load from here (blocked on Ash's laptop 29/12/2026); same DNS account as accessacloud.com
+    "access-evo.com",
     "peopleplanner.biz",                # People Planner's own site (probe 10/12/2026)
 }
 DEFAULT_EXACT = {

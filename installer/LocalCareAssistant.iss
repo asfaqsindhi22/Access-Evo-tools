@@ -1,7 +1,7 @@
 ; One-click installer for Local Care Assistant. Per-user install: no admin rights needed.
 #define AppVersion GetEnv("LCA_VERSION")
 #if AppVersion == ""
-  #define AppVersion "0.2.4"
+  #define AppVersion "0.2.5"
 #endif
 
 [Setup]
@@ -41,6 +41,7 @@ Type: filesandordirs; Name: "{localappdata}\LocalCareAssistant\browser-profile"
 Type: files; Name: "{localappdata}\LocalCareAssistant\instance.json"
 Type: filesandordirs; Name: "{localappdata}\LocalCareAssistant\archive"
 Type: filesandordirs; Name: "{localappdata}\LocalCareAssistant\clients"
+Type: files; Name: "{localappdata}\LocalCareAssistant\reason_lessons.json"
 Type: filesandordirs; Name: "{app}"
 
 [Code]

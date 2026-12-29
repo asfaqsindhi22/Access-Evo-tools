@@ -14,6 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import jobs, paths, settings
 from .cp import checklist as cl
 from .cp.key_contacts import validate as validate_contacts
+from .tracker import reasons as rs
 from .tasks import key_contacts_task as kct, probe_task, visit_time_tracker as vtt
 
 STATIC = Path(__file__).parent / "static"
@@ -108,6 +109,42 @@ async def tracker(start: str = Form(...), end: str = Form(...), branch: str = Fo
                      fresh=fresh.lower() in ("1", "true", "on", "yes"), prev_bytes=prev_data)
     settings.save_settings({"branch": branch})
     return started
+
+
+class TeachBody(BaseModel):
+    id: str
+    phrase: str
+    reason: str
+    valid: str = ""
+
+
+def _known_reasons() -> list[str]:
+    return [g[0] for g in rs.bt.DEFAULT_GUIDE] + [rs.APPOINTMENT, rs.NONE] + [x["reason"] for x in rs.load_lessons()]
+
+
+@app.get("/api/reasons")
+def get_reasons():
+    return {"lessons": rs.load_lessons()}
+
+
+@app.post("/api/reasons")
+def teach_reason(body: TeachBody):
+    item = rs.review_item(body.id)
+    if item is None:
+        raise HTTPException(404, "That list is from an earlier run. Run the tracker again, then correct it.")
+    same = {k.lower(): k for k in _known_reasons()}
+    name = " ".join(body.reason.split())
+    try:
+        rs.add_lesson(body.phrase, same.get(name.lower(), name), wrong=item["reason"], valid=body.valid, names=item["names"])
+    except ValueError as e:   # written by our own code, holds no data
+        raise HTTPException(400, str(e))
+    return get_reasons()
+
+
+@app.delete("/api/reasons/{lesson_id}")
+def forget_reason(lesson_id: str):
+    rs.remove_lesson(lesson_id)
+    return get_reasons()
 
 
 class KeyContactsBody(BaseModel):
