@@ -100,5 +100,11 @@ def status(job_id: str) -> dict | None:
         return None
     run = job["run"]
     msgs = list(run.messages) if (run is not None and job["state"] == "running") else list(job["messages"])
+    hosts = list(getattr(run, "blocked_hosts", []) or [])
+    live = getattr(run, "live_blocked", None)
+    if not hosts and live:   # still running: show them now, while the Access window is open
+        hosts = sorted(set(live))
+    from .evo.netlock import is_allowed
+    hosts = [h for h in hosts if not is_allowed(h)]   # drop ones Ash has just allowed
     return {"state": job["state"], "messages": msgs, "result": job["result"], "error": job["error"],
-            "blocked_hosts": list(getattr(run, "blocked_hosts", []) or [])}
+            "blocked_hosts": hosts}

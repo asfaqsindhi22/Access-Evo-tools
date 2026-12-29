@@ -28,6 +28,7 @@ def run(run, client: str, case_url: str, contacts: list[dict]) -> dict:
     people = to_contacts(contacts)
     run.progress("Opening Access in a separate window. Sign in there, then leave that window open: this app closes it when it's done. If nothing happens after you sign in, click \"I've signed in\".")
     ctx = open_session(headless=False)
+    run.live_blocked = getattr(ctx, "_lca_blocked", None)
     try:
         wait_for_signin(ctx, timeout_s=st["signin_timeout_s"], confirmed=run.signed_in_event, progress=run.progress)
         run.progress("Signed in. Opening Care Planning...")

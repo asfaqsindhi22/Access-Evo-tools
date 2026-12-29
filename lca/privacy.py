@@ -54,6 +54,7 @@ class TaskRun:
         self.record_path: Path | None = None
         self.work_folder_empty = True
         self.blocked_hosts: list[str] = []
+        self.live_blocked = None   # the open browser's blocked-host set, read while running
         self.signed_in_event = threading.Event()  # set when Ash clicks "I've signed in"  # host names only, set by tasks that open the browser
 
     def __enter__(self) -> "TaskRun":

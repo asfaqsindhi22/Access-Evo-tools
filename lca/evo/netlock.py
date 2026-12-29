@@ -49,7 +49,7 @@ def is_allowed(host: str | None, allowed: set[str] | None = None) -> bool:
 
 
 def install(ctx) -> None:
-    allowed = allowed_hosts()
+    allowed = [allowed_hosts()]
     ctx._lca_blocked = set()
 
     def handler(route):
@@ -58,7 +58,11 @@ def install(ctx) -> None:
         if scheme in ("data", "blob", "about", "chrome", "chrome-extension", "devtools"):
             return route.continue_()
         host = urlparse(url).hostname
-        if is_allowed(host, allowed):
+        if is_allowed(host, allowed[0]):
+            return route.continue_()
+        allowed[0] = allowed_hosts()   # Ash may have just clicked Allow: re-read before refusing
+        if is_allowed(host, allowed[0]):
+            ctx._lca_blocked.discard((host or "").lower())
             return route.continue_()
         ctx._lca_blocked.add((host or "unknown").lower())
         return route.abort("blockedbyclient")

@@ -174,7 +174,7 @@ def allow_host(body: AllowHost):
     if host not in extra:
         extra.append(host)
     settings.save_settings({"extra_allowed_hosts": extra})
-    return {"ok": True, "message": f"Allowed {host}. Run again to use it."}
+    return {"ok": True, "message": f"Allowed {host}. If the Access window shows an error, click Try again there."}
 
 
 @app.post("/api/jobs/{job_id}/signed-in")

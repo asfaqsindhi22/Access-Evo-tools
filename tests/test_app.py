@@ -191,7 +191,7 @@ def test_allow_host_persists(client):
     from lca.evo import netlock
     r = client.post("/api/allow-host", json={"host": "SSO.Example.org"})
     assert r.status_code == 200
-    assert r.json()["message"] == "Allowed sso.example.org. Run again to use it."
+    assert r.json()["message"] == "Allowed sso.example.org. If the Access window shows an error, click Try again there."
     assert "sso.example.org" in settings.load_settings()["extra_allowed_hosts"]
     assert netlock.is_allowed("sso.example.org")
     client.post("/api/allow-host", json={"host": "sso.example.org"})
@@ -343,3 +343,29 @@ def test_checklist_put_and_get(client):
 def test_checklist_rejects_wrong_shape(client):
     r = client.put("/api/checklist", json={"client": "A B", "contacts": [{"section": "nok"}]})
     assert r.status_code == 400
+
+
+def test_blocked_sites_show_while_waiting_for_signin(client, stub_nav, monkeypatch):
+    """The page must list blocked sites while the Access window is still open, not only at the end."""
+    import threading
+    class Ctx:
+        _lca_blocked = {"cdn.example.net"}
+    monkeypatch.setattr(vtt, "open_session", lambda **k: Ctx())
+    gate = threading.Event()
+    monkeypatch.setattr(vtt, "wait_for_signin", lambda ctx, timeout_s, **k: gate.wait(20))
+    r = client.post("/api/tracker", data={"start": "2026-12-08", "end": "2026-12-08", "branch": "x"})
+    job_id = r.json()["job_id"]
+    try:
+        seen = []
+        for _ in range(50):
+            s = client.get(f"/api/jobs/{job_id}").json()
+            seen = s["blocked_hosts"]
+            if seen:
+                break
+            time.sleep(0.1)
+        assert s["state"] == "running" and seen == ["cdn.example.net"]
+        client.post("/api/allow-host", json={"host": "cdn.example.net"})
+        assert client.get(f"/api/jobs/{job_id}").json()["blocked_hosts"] == []
+    finally:
+        gate.set()
+        _wait(client, job_id)

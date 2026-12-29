@@ -25,3 +25,35 @@ def test_chrome_args_present():
         assert a in netlock.CHROME_ARGS
     feats = [a for a in netlock.CHROME_ARGS if a.startswith("--disable-features=")][0]
     assert "Translate" in feats and "AutofillServerCommunication" in feats
+
+
+class _Route:
+    def __init__(self, url):
+        self.request = type("R", (), {"url": url})()
+        self.done = None
+
+    def continue_(self):
+        self.done = "continue"
+
+    def abort(self, why):
+        self.done = "abort"
+
+
+class _Ctx:
+    def route(self, pattern, handler):
+        self.handler = handler
+
+
+def test_allow_takes_effect_without_a_new_run():
+    """Ash (29/12/2026): Access showed "We couldn't load Access Evo"; allowing the blocked site must
+    work with Try again in the open window, not only on the next run."""
+    from lca import settings
+    ctx = _Ctx()
+    netlock.install(ctx)
+    r = _Route("https://cdn.example.net/app.js")
+    ctx.handler(r)
+    assert r.done == "abort" and netlock.blocked(ctx) == ["cdn.example.net"]
+    settings.save_settings({"extra_allowed_hosts": ["cdn.example.net"]})
+    r2 = _Route("https://cdn.example.net/app.js")
+    ctx.handler(r2)
+    assert r2.done == "continue"
